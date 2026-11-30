@@ -8,6 +8,8 @@ from config.cache import REDIS_URL
 
 ACTIVE_VERSION_KEY = "slop-watch:active-data-version"
 DATASET_SLOT_PREFIX = "slop-watch:dataset-slot:"
+MODEL_VERSIONS_PREFIX = "slop-watch:model-versions:"
+LATEST_MODEL_VERSIONS_KEY = "slop-watch:latest-model-versions"
 
 cache = redis.Redis.from_url(
     REDIS_URL,
@@ -118,21 +120,47 @@ def get_active_version() -> int:
 
 def set_active_version(version: int):
     try:
-        result = cache.set(
-            ACTIVE_VERSION_KEY,
-            str(version),
+        model_versions = get_model_versions(version)
+
+        with cache.pipeline(transaction=True) as pipe:
+            pipe.set(
+                ACTIVE_VERSION_KEY,
+                str(version),
+            )
+
+            # Only promote model mappings belonging to successfully activated cache version
+            if model_versions:
+                pipe.delete(LATEST_MODEL_VERSIONS_KEY)
+                pipe.hset(
+                    LATEST_MODEL_VERSIONS_KEY,
+                    mapping=model_versions,
+                )
+
+            pipe.execute()
+
+        print(
+            f"ACTIVE CACHE VERSION: {version}",
+            flush=True,
         )
 
-        if not result:
-            raise RuntimeError(
-                "Redis did not confirm active version update"
+        if model_versions:
+            print(
+                f"UPDATED LAST-KNOWN-GOOD MODEL VERSIONS: "
+                f"{model_versions}",
+                flush=True,
+            )
+        else:
+            print(
+                f"WARNING: No model versions registered for "
+                f"version {version}. Keeping previous fallback.",
+                flush=True,
             )
 
     except redis.RedisError as e:
         raise RuntimeError(
             f"Could not activate cache version: {e}"
         ) from e
-
+    
 def set_dataset_slot(cache_version: int, slot: str):
     if slot not in ("primary", "candidate"):
         raise ValueError(f"Invalid dataset slot: {slot}")
@@ -227,13 +255,47 @@ def get_model_versions(cache_version: int):
 def get_model_version(cache_version: int, league: str):
     versions = get_model_versions(cache_version)
 
-    if not versions or league not in versions:
-        raise RuntimeError(
-            f"No model version registered for "
-            f"{league} at cache version {cache_version}"
+    if versions and versions.get(league):
+        return versions[league]
+
+    print(
+        f"MODEL VERSION MISSING: league={league}, "
+        f"cache_version={cache_version}, "
+        f"available_versions={versions}",
+        flush=True,
+    )
+
+    try:
+        fallback_versions = cache.hgetall(
+            LATEST_MODEL_VERSIONS_KEY
         )
 
-    return versions[league]
+        fallback = fallback_versions.get(league)
+
+        if fallback:
+            print(
+                f"MODEL VERSION FALLBACK: {league} -> {fallback}",
+                flush=True,
+            )
+            return fallback
+
+        print(
+            f"NO FALLBACK MODEL: {league}. "
+            f"Available fallback mappings: {fallback_versions}",
+            flush=True,
+        )
+
+    except redis.RedisError as e:
+        print(
+            f"Could not retrieve fallback model versions: {e}",
+            flush=True,
+        )
+
+    raise RuntimeError(
+        f"No model version available for {league}. "
+        f"Cache version: {cache_version}"
+    )
+
 
 def copy_cached(source_key: str, destination_key: str) -> bool:
     try:
