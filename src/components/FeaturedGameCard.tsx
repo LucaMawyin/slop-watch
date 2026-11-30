@@ -187,7 +187,8 @@ export default function FeaturedGameCard({
                                 w-full 
                                 min-w-0 
                                 whitespace-normal 
-                                wrap-break-word
+                                wrap-normal
+                                truncate
                             ">
                                 {game.home_name}
                             </span>
@@ -282,7 +283,8 @@ export default function FeaturedGameCard({
                                 w-full 
                                 min-w-0 
                                 whitespace-normal 
-                                wrap-break-word
+                                wrap-normal
+                                truncate
                             ">
                                 {game.away_name}
                             </span>

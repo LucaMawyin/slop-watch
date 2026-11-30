@@ -53,6 +53,24 @@ def get_games(
 
     processed = pd.read_csv(processed_path)
 
+    required_columns = [
+        "season",
+        "season_type",
+        "home_score",
+        "away_score",
+    ]
+
+    missing_columns = [
+        col for col in required_columns
+        if col not in processed.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(
+            f"{league} processed CSV is missing columns: {missing_columns}. "
+            f"File: {processed_path}"
+        )
+
     processed["date"] = pd.to_datetime(
         processed["date"],
         utc=True
@@ -470,12 +488,21 @@ def get_games(
         ].copy()
 
         # Determine which games are regular season
-        regular_season = (
-            pd.to_numeric(
-                season_games["season_type"],
-                errors="coerce"
-            ) == 2
-        )
+        if "season_type" in season_games.columns:
+
+            regular_season = (
+                pd.to_numeric(
+                    season_games["season_type"],
+                    errors="coerce"
+                ) == 2
+            )
+
+            season_games = season_games[regular_season]
+
+        else:
+            raise ValueError(
+                f"{league} historical data is missing season_type"
+            )
 
         season_games = season_games[
             regular_season

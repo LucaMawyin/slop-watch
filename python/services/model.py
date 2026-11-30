@@ -241,6 +241,37 @@ def discard_model_candidates(model_versions: dict):
     for league, generation in model_versions.items():
         discard_model_candidate(league, generation)
 
+def get_current_model_versions():
+
+    model_versions = {}
+    models_dir = Path("models")
+
+    for league in SPORT_CONFIG:
+
+        model_path = models_dir / f"{league}_current.pkl"
+
+        if not model_path.exists():
+            raise FileNotFoundError(
+                f"Missing current model for {league}: {model_path}"
+            )
+
+        artifact = joblib.load(model_path)
+
+        if not isinstance(artifact, dict):
+            raise RuntimeError(
+                f"Invalid model artifact for {league}"
+            )
+
+        if not artifact.get("version") or artifact.get("model") is None:
+            raise RuntimeError(
+                f"Incomplete current model artifact for {league}"
+            )
+
+        model_versions[league] = str(artifact["version"])
+
+    return model_versions
+
+
 if __name__ == "__main__":
     for league in SPORT_CONFIG:
         print(f"\nTraining {league.upper()} model...")

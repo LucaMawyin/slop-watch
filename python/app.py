@@ -45,6 +45,7 @@ from services.cache import (
 from services.model import (
     promote_all_models,
     discard_model_candidates,
+    get_current_model_versions,
 )
 from services.dataset import (
     get_dataset_paths,
@@ -72,6 +73,46 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+def validate_dataset_slot(slot: str):
+
+    if slot not in ("primary", "candidate"):
+        raise ValueError("Slot must be primary or candidate")
+
+    for league in SPORT_CONFIG:
+
+        raw_path, processed_path = get_dataset_paths(
+            league,
+            slot,
+        )
+
+        for path in (raw_path, processed_path):
+
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"Missing {league.upper()} dataset: {path}"
+                )
+
+            if path.stat().st_size == 0:
+                raise RuntimeError(
+                    f"Empty {league.upper()} dataset: {path}"
+                )
+
+        processed_columns = pd.read_csv(
+            processed_path,
+            nrows=0,
+        ).columns
+
+        if "season_type" not in processed_columns:
+            raise RuntimeError(
+                f"{league.upper()} processed dataset is missing "
+                f"'season_type': {processed_path}"
+            )
+
+    print(
+        f"DATASET VALIDATION PASSED: {slot}",
+        flush=True,
+    )
 
 def get_data_version():
     return get_active_version()
@@ -664,6 +705,124 @@ def version():
             "Cloudflare-CDN-Cache-Control": "no-store",
         }
     )
+
+@router.post("/api/recover")
+async def recover_application(request: Request, slot: str):
+
+    supplied_secret = request.headers.get("X-Update-Secret")
+    expected_secret = os.getenv("UPDATE_KEY")
+
+    if not expected_secret or supplied_secret != expected_secret:
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized",
+        )
+
+    with lock:
+
+        print(
+            f"STARTING COLD-START RECOVERY: slot={slot}",
+            flush=True,
+        )
+
+        try:
+
+            # ---------------------------------
+            # VALIDATE DATASETS
+            # ---------------------------------
+
+            validate_dataset_slot(slot)
+
+            # ---------------------------------
+            # RECOVER EXISTING MODELS
+            # ---------------------------------
+
+            model_versions = get_current_model_versions()
+
+            print(
+                f"RECOVERED MODEL VERSIONS: {model_versions}",
+                flush=True,
+            )
+
+            # ---------------------------------
+            # CREATE NEW CACHE VERSION
+            # ---------------------------------
+
+            candidate_version = generate_data_version()
+
+            # Register dataset and model mappings BEFORE warming.
+            set_dataset_slot(candidate_version, slot)
+
+            set_model_versions(
+                candidate_version,
+                model_versions,
+            )
+
+            # ---------------------------------
+            # WARM CACHE
+            # ---------------------------------
+
+            print(
+                f"WARMING CACHE: {candidate_version}",
+                flush=True,
+            )
+
+            warmed = await run_in_threadpool(
+                warm_cache,
+                candidate_version,
+            )
+
+            if not warmed:
+
+                print(
+                    "RECOVERY FAILED: Cache warming unsuccessful. "
+                    "Existing active version remains unchanged.",
+                    flush=True,
+                )
+
+                raise HTTPException(
+                    status_code=500,
+                    detail={
+                        "success": False,
+                        "message": "Cache warming failed. "
+                                   "Existing active version remains unchanged.",
+                        "candidate_version": str(candidate_version),
+                    },
+                )
+
+            # ---------------------------------
+            # ACTIVATE RECOVERED VERSION
+            # ---------------------------------
+
+            set_data_version(candidate_version)
+
+            print(
+                f"RECOVERY SUCCESSFUL: {candidate_version}",
+                flush=True,
+            )
+
+            return {
+                "success": True,
+                "message": "Application successfully recovered.",
+                "active_version": str(candidate_version),
+                "dataset_slot": slot,
+                "model_versions": model_versions,
+            }
+
+        except HTTPException:
+            raise
+
+        except Exception as e:
+
+            print(
+                f"RECOVERY ERROR: {e}",
+                flush=True,
+            )
+
+            raise HTTPException(
+                status_code=500,
+                detail=str(e),
+            )
     
 @router.post("/api/update/data")
 def update_data_route(request: Request):
