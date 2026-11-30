@@ -143,3 +143,28 @@ main{
         animation: none;
     }
 }
+
+.date-row-track {
+    --date-tile-width: calc((100vw - 2rem) / 3);
+}
+
+@media (min-width: 640px) {
+    .date-row-track {
+        --date-tile-width: calc((100vw - 4rem) / 5);
+    }
+}
+
+@media (min-width: 1024px) {
+    .date-row-track {
+        --date-tile-width: calc((100vw - 6rem) / 7);
+    }
+}
+
+.scrollbar-hide {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+    display: none;
+}

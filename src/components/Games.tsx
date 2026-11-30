@@ -35,6 +35,12 @@ function GamesContent() {
     const [previousLoading, setPreviousLoading] = useState(true);
     const [nextLoading, setNextLoading] = useState(true);
 
+    const [dateRowAnimation, setDateRowAnimation] = useState<
+        "next" | "previous" | null
+    >(null);
+
+    const pendingDateRowAnimation = useRef<"next" | "previous" | null>(null);
+
     const gamesCache = useRef(
         new Map<string, { games: Game[]; version: string }>()
     );
@@ -128,10 +134,6 @@ function GamesContent() {
         end: effectiveEnd!,
     });
 
-    const ref = start && end
-        ? `${start}_${end}`
-        : (start ? start : formatDate(new Date()));
-
     const getShiftedDateUrl = (days: number) => {
         const startDate = new Date(`${navigationDates.current.start}T00:00:00`);
         const endDate = new Date(`${navigationDates.current.end}T00:00:00`);
@@ -218,8 +220,14 @@ function GamesContent() {
         navigate,
         ...swipeHandlers
     } = useSwipeNavigation({
-        onSwipeLeft: () => router.push(getShiftedDateUrl(1)),
-        onSwipeRight: () => router.push(getShiftedDateUrl(-1)),
+        onSwipeLeft: () => {
+            pendingDateRowAnimation.current = "next";
+            router.push(getShiftedDateUrl(1));
+        },
+        onSwipeRight: () => {
+            pendingDateRowAnimation.current = "previous";
+            router.push(getShiftedDateUrl(-1));
+        },
         onSwipeProgress: updateSwipeHeight,
     });
 
@@ -1013,13 +1021,46 @@ function GamesContent() {
         </>
     );
 
-    const navigateByDate = (direction: "left" | "right") => {
-        const width = swipeContainerRef.current?.clientWidth;
+    const [dateRowStart, setDateRowStart] = useState(effectiveStart!);
+    const [dateRowOffset, setDateRowOffset] = useState(0);
 
+    const pendingDateRowStart = useRef<string | null>(null);
+    const dateRowDirection = useRef<"next" | "previous" | null>(null);
+
+    const dateNavigationPending = useRef(false);
+
+    const navigateByDate = (direction: "left" | "right") => {
+        if (dateNavigationPending.current || dateRowOffset !== 0) return;
+
+        const width = swipeContainerRef.current?.clientWidth;
         if (!width) return;
+
+        dateNavigationPending.current = true;
+
+        const days = direction === "left" ? 1 : -1;
+
+        const currentDate = new Date(`${effectiveStart}T00:00:00`);
+        currentDate.setDate(currentDate.getDate() + days);
+
+        pendingDateRowStart.current = formatDate(currentDate);
+
+        setDateRowOffset(days === 1 ? -1 : 1);
 
         navigate(direction, width + 16);
     };
+
+    useEffect(() => {
+        // Let in progress arrow animation finish
+        if (pendingDateRowStart.current) return;
+
+        // Keep row synchronized with url changes
+        setDateRowStart(effectiveStart!);
+        setDateRowOffset(0);
+    }, [dateKey]);
+
+    useEffect(() => {
+        dateNavigationPending.current = false;
+    }, [dateKey]);
 
     const renderGames = (items: Game[]) => {
         const sorted = sortGames(items);
@@ -1054,6 +1095,7 @@ function GamesContent() {
                 gap-4
                 sm:grid-cols-2
                 lg:grid-cols-3
+                max-w-screen
             ">
                 {sorted.slice(0, visibleCount).map((game, index) => (
                     <FeaturedGameCard
@@ -1070,218 +1112,352 @@ function GamesContent() {
         );
     };
 
-    return (
-        <main className="p-6 text-white">
+    useEffect(() => {
+        const animation = pendingDateRowAnimation.current;
 
-            {/* HEADER */}
+        if (!animation) return;
+
+        setDateRowAnimation(animation);
+        pendingDateRowAnimation.current = null;
+    }, [dateKey]);
+
+    const dateRowTouchStart = useRef<{ x: number; y: number } | null>(null);
+
+    return (
+        <main className="
+            w-full 
+            min-w-0 
+            max-w-full 
+            overflow-x-hidden
+            p-6 
+            text-white
+        ">
             <div className="
                 flex
-                flex-wrap
-                items-center
-                justify-between
-                gap-4
+                flex-col
+                gap-6
+                w-full
+                justify-center
             ">
-                <h1 className="
-                    w-full
-                    text-center
-                    text-4xl
-                    font-bold
-                    sm:w-auto
-                    sm:text-left
-                ">
-                    {displayName
-                        ? `Upcoming ${displayName.charAt(0).toUpperCase() + displayName.slice(1)} Games`
-                        : "All Upcoming Games"
-                    }
-                </h1>
-
-                {/* FILTERS */}
+                {/* HEADER */}
                 <div className="
                     flex
-                    w-full
                     flex-wrap
                     items-center
                     justify-between
-                    gap-3
-                    sm:w-auto
+                    gap-4
                 ">
+                    <h1 className="
+                        w-full
+                        text-center
+                        text-4xl
+                        font-bold
+                        sm:w-auto
+                        sm:text-left
+                    ">
+                        {displayName
+                            ? `Upcoming ${displayName.charAt(0).toUpperCase() + displayName.slice(1)} Games`
+                            : "All Upcoming Games"
+                        }
+                    </h1>
 
-                    {/* DATE RANGE */}
+                    {/* FILTERS */}
                     <div className="
+                        flex
+                        w-full
+                        flex-wrap
+                        items-center
+                        justify-between
+                        gap-3
+                        sm:w-auto
+                    ">
+
+
+
+                        <div className="
                             flex 
                             items-center 
                             justify-center
                             gap-3
                             w-full
                             sm:w-fit
-                        "
-                    >
-                        <button
-                            type="button"
-                            onClick={() => navigateByDate("right")}
-                            aria-label="Previous day"
-                            className="flex items-center justify-center rounded-lg border border-gray-300 p-2 transition hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
-                        >
-                            <ChevronLeft size={20} />
-                        </button>
+                        ">
+                            {/* SLOP | DATE | WATCHABILITY */}
+                            <div className="relative">
+                                <select
+                                    value={sortBy}
+                                    onChange={(e) =>{
+                                        const value = e.target.value as 
+                                            "slop" 
+                                            | "date" 
+                                            | "watchability" 
+                                            | "watchable-slop"
+                                            | "overall"
+                                            | "live";
 
-                        {/* DATE RANGE */}
-                        <DayPickerClient
-                            key={`${start ?? "default"}-${end ?? "default"}`}
-                            initialMonth={
-                                start
-                                    ? new Date(`${start}T00:00:00`)
-                                    : new Date()
-                            }
-                            initialRange={
-                                start && end
-                                    ? {
-                                        from: new Date(`${start}T00:00:00`),
-                                        to: new Date(`${end}T00:00:00`),
+                                        setSortBy(value);
+                                        setSortDirection(
+                                            value === "slop" ||
+                                            value === "watchability" ||
+                                            value === "watchable-slop" ||
+                                            value === "overall"
+                                                ? "desc"
+                                                : "asc"
+                                        );
+                                    }}
+                                    className="
+                                        appearance-none
+                                        rounded-lg
+                                        px-3
+                                        py-2
+                                        pr-9
+                                        text-sm
+                                        outline-none
+                                        transition
+                                        border
+                                        border-zinc-700
+                                        text-zinc-200
+                                        bg-zinc-900
+                                        hover:border-zinc-600
+                                        focus:border-zinc-500
+                                    "
+                                >
+                                    <option value="live">Live</option>
+                                    <option value="date">Date</option>
+                                    <option value="slop">Slop</option>
+                                    <option value="watchability">Watchability</option>
+                                    <option value="watchable-slop">Watchable Slop</option>
+                                    <option value="overall">Overall</option>
+
+                                </select>
+                                <ChevronDown
+                                    size={16}
+                                    className="
+                                        pointer-events-none
+                                        absolute
+                                        right-3
+                                        top-1/2
+                                        -translate-y-1/2
+                                        text-zinc-400
+                                    "
+                                />
+                            </div>
+
+                            {/* ASC | DESC */}
+                            <div className="relative">
+                                <select
+                                    value={sortDirection}
+                                    onChange={(e) =>
+                                        setSortDirection(e.target.value as "asc" | "desc")
                                     }
-                                    : {
-                                        from: new Date(),
-                                        to: new Date(
-                                            new Date().setDate(
-                                                new Date().getDate() + defaultDays
-                                            )
-                                        ),
-                                    }
-                            }
-                            onChange={(range) => {
-                                if (!range?.from || !range?.to) return;
+                                    className="
+                                        appearance-none
+                                        rounded-lg
+                                        px-3
+                                        py-2
+                                        pr-9
+                                        text-sm
+                                        outline-none
+                                        transition
+                                        border
+                                        border-zinc-700
+                                        text-zinc-200
+                                        bg-zinc-900
+                                        hover:border-zinc-600
+                                        focus:border-zinc-500
+                                    "
+                                >
+                                    <option value="asc">Ascending</option>
+                                    <option value="desc">Descending</option>
+                                </select>
 
-                                const params = new URLSearchParams(searchParams.toString());
-
-                                params.set("start", formatDate(range.from));
-                                params.set("end", formatDate(range.to));
-
-                                router.push(`${gamesBaseUrl}?${params.toString()}`);
-                            }}
-                        />
-
-                        <button
-                            type="button"
-                            onClick={() => navigateByDate("left")}
-                            aria-label="Next day"
-                            className="flex items-center justify-center rounded-lg border border-gray-300 p-2 transition hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
-                        >
-                            <ChevronRight size={20} />
-                        </button>
-                    </div>
-
-                    <div className="
-                        flex 
-                        items-center 
-                        justify-center
-                        gap-3
-                        w-full
-                        sm:w-fit
-                    ">
-                        {/* SLOP | DATE | WATCHABILITY */}
-                        <div className="relative">
-                            <select
-                                value={sortBy}
-                                onChange={(e) =>{
-                                    const value = e.target.value as 
-                                        "slop" 
-                                        | "date" 
-                                        | "watchability" 
-                                        | "watchable-slop"
-                                        | "overall"
-                                        | "live";
-
-                                    setSortBy(value);
-                                    setSortDirection(
-                                        value === "slop" ||
-                                        value === "watchability" ||
-                                        value === "watchable-slop" ||
-                                        value === "overall"
-                                            ? "desc"
-                                            : "asc"
-                                    );
-                                }}
-                                className="
-                                    appearance-none
-                                    rounded-lg
-                                    px-3
-                                    py-2
-                                    pr-9
-                                    text-sm
-                                    outline-none
-                                    transition
-                                    border
-                                    border-zinc-700
-                                    text-zinc-200
-                                    bg-zinc-900
-                                    hover:border-zinc-600
-                                    focus:border-zinc-500
-                                "
-                            >
-                                <option value="live">Live</option>
-                                <option value="date">Date</option>
-                                <option value="slop">Slop</option>
-                                <option value="watchability">Watchability</option>
-                                <option value="watchable-slop">Watchable Slop</option>
-                                <option value="overall">Overall</option>
-
-                            </select>
-                            <ChevronDown
-                                size={16}
-                                className="
-                                    pointer-events-none
-                                    absolute
-                                    right-3
-                                    top-1/2
-                                    -translate-y-1/2
-                                    text-zinc-400
-                                "
-                            />
+                                <ChevronDown
+                                    size={16}
+                                    className="
+                                        pointer-events-none
+                                        absolute
+                                        right-3
+                                        top-1/2
+                                        -translate-y-1/2
+                                        text-zinc-400
+                                    "
+                                />
+                            </div>                        
                         </div>
 
-                        {/* ASC | DESC */}
-                        <div className="relative">
-                            <select
-                                value={sortDirection}
-                                onChange={(e) =>
-                                    setSortDirection(e.target.value as "asc" | "desc")
-                                }
-                                className="
-                                    appearance-none
-                                    rounded-lg
-                                    px-3
-                                    py-2
-                                    pr-9
-                                    text-sm
-                                    outline-none
-                                    transition
-                                    border
-                                    border-zinc-700
-                                    text-zinc-200
-                                    bg-zinc-900
-                                    hover:border-zinc-600
-                                    focus:border-zinc-500
-                                "
-                            >
-                                <option value="asc">Ascending</option>
-                                <option value="desc">Descending</option>
-                            </select>
+                    </div>
+                </div>
 
-                            <ChevronDown
-                                size={16}
-                                className="
-                                    pointer-events-none
-                                    absolute
-                                    right-3
-                                    top-1/2
-                                    -translate-y-1/2
-                                    text-zinc-400
-                                "
-                            />
-                        </div>                        
+                {/* DATE ROW */}
+                <div 
+                    className="relative w-full overflow-hidden"
+                    style={{ touchAction: "pan-y" }}
+                    onTouchStart={(e) => {
+                        const touch = e.touches[0];
+
+                        dateRowTouchStart.current = {
+                            x: touch.clientX,
+                            y: touch.clientY,
+                        };
+                    }}
+                    onTouchEnd={(e) => {
+                        if (!dateRowTouchStart.current) return;
+
+                        const touch = e.changedTouches[0];
+
+                        const deltaX = touch.clientX - dateRowTouchStart.current.x;
+                        const deltaY = touch.clientY - dateRowTouchStart.current.y;
+
+                        dateRowTouchStart.current = null;
+
+                        if (Math.abs(deltaX) < 40 || Math.abs(deltaX) < Math.abs(deltaY)) {
+                            return;
+                        }
+
+                        if (deltaX < 0) {
+                            navigateByDate("left");
+                        } else {
+                            navigateByDate("right");
+                        }
+                    }}
+                >
+
+                    {/* Previous arrow */}
+                    <button
+                        type="button"
+                        onClick={() => navigateByDate("right")}
+                        aria-label="Previous day"
+                        disabled={dateNavigationPending.current || dateRowOffset !== 0}
+                        className="
+                            absolute
+                            left-0
+                            sm:left-16
+                            top-1/2
+                            z-10
+                            -translate-y-1/2
+                            rounded-full
+                            border
+                            border-zinc-700
+                            bg-zinc-900
+                            p-2
+                            text-white
+                            transition
+                            hover:bg-zinc-800
+                            disabled:opacity-40
+                        "
+                    >
+                        <ChevronLeft size={20} />
+                    </button>
+
+                    <div
+                        className="date-row-track relative left-1/2 flex w-max gap-4"
+                        style={{
+                            transform: `translateX(calc(-50% ${
+                                dateRowOffset === -1
+                                    ? "- (var(--date-tile-width) + 1rem)"
+                                    : dateRowOffset === 1
+                                        ? "+ (var(--date-tile-width) + 1rem)"
+                                        : ""
+                            }))`,
+                            transition: dateRowOffset !== 0
+                                ? "transform 250ms ease-out"
+                                : "none",
+                        }}
+                        onTransitionEnd={(e) => {
+                            if (
+                                e.target !== e.currentTarget ||
+                                e.propertyName !== "transform" ||
+                                dateRowOffset === 0
+                            ) {
+                                return;
+                            }
+
+                            if (pendingDateRowStart.current) {
+                                setDateRowStart(pendingDateRowStart.current);
+                                pendingDateRowStart.current = null;
+                            }
+
+                            setDateRowOffset(0);
+                        }}
+                    >
+                    
+                        {Array.from({ length: 11 }, (_, i) => {
+
+                            const date = new Date(`${dateRowStart}T00:00:00`);
+                            date.setDate(date.getDate() - (5 - i))
+
+                            return (
+                                <div
+                                    key={i}
+                                    className={`
+                                        flex
+                                        w-[calc((100vw-2rem)/3)]
+                                        sm:w-[calc((100vw-4rem)/5)]
+                                        lg:w-[calc((100vw-6rem)/7)]
+                                        shrink-0
+                                        flex-col
+                                        items-center
+                                        justify-center
+                                        gap-1
+                                        rounded-xl
+                                        border
+                                        py-2
+                                        text-center
+                                        transition
+                                        hover:border-zinc-500
+                                        hover:bg-zinc-800
+                                        
+                                        ${
+                                            i === 5
+                                                ? "border-blue-500 bg-blue-500/10"
+                                                : "border-zinc-700 bg-zinc-900"
+                                        }
+                                    `}
+                                >
+                                    <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                                        {date.toLocaleDateString("en-US", { weekday: "short" })}
+                                    </span>
+
+                                    <span className="text-3xl font-bold text-white">
+                                        {date.getDate()}
+                                    </span>
+
+                                    <span className="text-sm text-zinc-400">
+                                        {date.toLocaleDateString("en-US", { month: "short", year: "numeric" })}
+                                    </span>
+                                </div>
+                            );
+                        })}
                     </div>
 
+                    {/* Next arrow */}
+                    <button
+                        type="button"
+                        onClick={() => navigateByDate("left")}
+                        aria-label="Next day"
+                        disabled={dateNavigationPending.current || dateRowOffset !== 0}
+                        className="
+                            absolute
+                            right-0
+                            sm:right-16
+                            top-1/2
+                            z-10
+                            -translate-y-1/2
+                            rounded-full
+                            border
+                            border-zinc-700
+                            bg-zinc-900
+                            p-2
+                            text-white
+                            transition
+                            hover:bg-zinc-800
+                            disabled:opacity-40
+                        "
+                    >
+                        <ChevronRight size={20} />
+                    </button>
                 </div>
+
             </div>
             
             <div
