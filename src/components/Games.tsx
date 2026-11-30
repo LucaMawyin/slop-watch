@@ -57,7 +57,7 @@ function GamesContent() {
     >("live");
 
     const [visibleCount, setVisibleCount] = useState(9);
-    const [ sortDirection, setSortDirection ] = useState("desc");
+    const [ sortDirection, setSortDirection ] = useState("asc");
 
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -1196,7 +1196,6 @@ function GamesContent() {
                                         value === "slop" ||
                                         value === "watchability" ||
                                         value === "watchable-slop" ||
-                                        value === "live" ||
                                         value === "overall"
                                             ? "desc"
                                             : "asc"

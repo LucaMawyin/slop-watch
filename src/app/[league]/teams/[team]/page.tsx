@@ -7,7 +7,6 @@ import TeamSkeleton from "@/components/TeamSkeleton";
 import { getGameBadge } from "@/lib/getGameBadge";
 import { getHeatColour } from "@/lib/getHeatColour";
 import { getLocalDate } from "@/lib/getLocalDate";
-import { getSlopBadge } from "@/lib/getSlopBadge";
 import { leagues } from "@/lib/leagues";
 import { slugify, unslugify } from "@/lib/slugify";
 import { Game, Team } from "@/lib/types";
@@ -22,6 +21,175 @@ type Props = {
         team: string;
     }>;
 };
+
+function GameHeader(props : {
+    game: Game,
+    team: Team,
+}){
+
+    const isHome =
+        props.game.home_full_name === props.team.team.full_name;
+
+    const opponent = isHome
+        ? props.game.away_name
+        : props.game.home_name;
+
+    const badge = getGameBadge(props.game);
+
+    return(
+        <div className="
+            w-auto
+            flex
+            flex-col
+            gap-1
+        ">
+            {badge && (
+                <Badge
+                    title={badge.title}
+                    x={3}
+                    y={1}
+                    colour={badge.colour}
+                    className="w-fit mb-1"
+                />
+            )}
+
+            {props.game.season_type === 1 && (
+                <div className="mb-1 text-xs text-zinc-500 tracking-wide">
+                    PRESEASON
+                </div>
+            )}
+
+            <p className="text-sm">
+                {new Date(props.game.date).toLocaleDateString()}
+            </p>
+
+            <h1 className="
+                font-medium 
+                flex 
+                flex-wrap 
+                wrap-normal
+            ">
+                <span className="font-bold">
+                    {props.team.team.full_name}&nbsp;
+                </span>
+                {isHome ? " vs " : " @ "}
+                {opponent}
+            </h1>
+
+            <p className="text-sm">
+                {props.game.venue_full_name}
+            </p>
+        </div>   
+    );
+}
+
+function GameStats(
+    props: {
+        slop: number | null;
+        watchability: number | null;
+    } & (
+        | {
+            showScores: true;
+            game: Game;
+            team: Team;
+        }
+        | {
+            showScores: false;
+            game?: never;
+            team?: never;
+        }
+    )
+) {
+    let scoreContent = null;
+
+    if (props.showScores) {
+        const isHome = props.game.home_full_name === props.team.team.full_name;
+
+        const teamScore = isHome
+            ? props.game.home_score
+            : props.game.away_score;
+
+        const opponentScore = isHome
+            ? props.game.away_score
+            : props.game.home_score;
+
+        if (teamScore !== null && opponentScore !== null) {
+            const won = teamScore > opponentScore;
+            const tie = teamScore === opponentScore;
+
+            scoreContent = (
+                <p className="flex gap-2 text-2xl font-semibold">
+                    <span className={
+                        tie
+                            ? "text-yellow-500"
+                            : won
+                                ? "text-green-500"
+                                : "text-red-500"
+                    }>
+                        {won ? "W" : tie ? "T" : "L"}
+                    </span>
+
+                    <span className="text-white">
+                        {teamScore} - {opponentScore}
+                    </span>
+                </p>
+            );
+        }
+    }
+    return(
+        <div className="flex flex-col items-end gap-2">
+
+            {scoreContent}
+            
+            {/* Predictions */}
+
+            <div className="
+                text-center
+                flex 
+                justify-center
+                gap-4
+            ">
+                <div>
+                    <p className="text-xs">
+                        Slop
+                    </p>
+
+                    <p
+                        className="text-lg font-semibold"
+                        style={{
+                            color: props.slop !== null
+                                ? getHeatColour(props.slop)
+                                : undefined,
+                        }}
+                    >
+                        {props.slop !== null
+                            ? `${(props.slop * 100).toFixed(1)}%`
+                            : "—"}
+                    </p>
+                </div>
+
+                <div>
+                    <p className="text-xs">
+                        Watchability
+                    </p>
+
+                    <p
+                        className="text-lg font-semibold"
+                        style={{
+                            color: props.watchability !== null
+                                ? getHeatColour(1 - props.watchability)
+                                : undefined,
+                        }}
+                    >
+                        {props.watchability !== null
+                            ? `${(props.watchability * 100).toFixed(1)}%`
+                            : "—"}
+                    </p>
+                </div>
+            </div>
+        </div>
+    );
+}
 
 export default function TeamPage({ params }: Props) {
     const { league, team: teamSlug } = use(params);
@@ -342,18 +510,6 @@ export default function TeamPage({ params }: Props) {
                                 <div className="rounded-xl border border-zinc-800 bg-zinc-900">
                                     {liveGames.map((game, index) => {
 
-                                        const isHome =
-                                            game.home_full_name === team.team.full_name;
-
-                                        const opponent = isHome
-                                            ? game.away_name
-                                            : game.home_name;
-
-                                        const slop = game.slop_percentile;
-                                        const watchability = game.watchability_percentile;
-
-                                        const badge = getGameBadge(game);
-
                                         return (
                                             <Link
                                                 href={`/${league}/preview/${game.game_id}?date=${getLocalDate(game.date)}`}
@@ -380,51 +536,16 @@ export default function TeamPage({ params }: Props) {
                                                     sm:justify-between
                                                 "
                                             >
-                                                {/* Game Info */}
                                                 <div className="
                                                     w-full
                                                     flex 
                                                     justify-between
                                                     
                                                 ">
-                                                    <div className="
-                                                        w-auto
-                                                        flex
-                                                        flex-col
-                                                        gap-1
-                                                    ">
-                                                        {badge && (
-                                                            <Badge
-                                                                title={badge.title}
-                                                                x={3}
-                                                                y={1}
-                                                                colour={badge.colour}
-                                                                className="w-fit mb-1"
-                                                            />
-                                                        )}
-
-                                                        {game.season_type === 1 && (
-                                                            <div className="mb-1 text-xs text-zinc-500 tracking-wide">
-                                                                PRESEASON
-                                                            </div>
-                                                        )}
-
-                                                        <p className="text-sm">
-                                                            {new Date(game.date).toLocaleDateString()}
-                                                        </p>
-
-                                                        <h1 className="font-medium">
-                                                            <span className="font-bold">
-                                                                {team.team.name}
-                                                            </span>
-                                                            {isHome ? " vs " : " @ "}
-                                                            {opponent}
-                                                        </h1>
-
-                                                        <p className="text-sm">
-                                                            {game.venue_full_name}
-                                                        </p>
-                                                    </div>   
+                                                    <GameHeader
+                                                        game={game}
+                                                        team={team}
+                                                    />
 
                                                     <div className="
                                                         mt-2 
@@ -581,17 +702,6 @@ export default function TeamPage({ params }: Props) {
                             ">
                                 {upcomingGames && upcomingGames.length > 0 ? (
                                     upcomingGames.slice(0, upcomingGamesCount).map((game, index) => {
-
-                                        const slop = game.slop_percentile;
-                                        const watchability = game.watchability_percentile;
-
-                                        const badge = getGameBadge(game);
-
-
-                                        const isHome = game.home_full_name === team.team.full_name;
-                                        const opponent = isHome
-                                            ? game.away_full_name
-                                            : game.home_full_name;
                                         
                                         return (
 
@@ -618,83 +728,16 @@ export default function TeamPage({ params }: Props) {
                                                 }}
                                             >
 
-                                                {/* Game Info */}
-                                                <div className="flex flex-col gap-1">
-                                                    {badge && (
-                                                        <Badge
-                                                            title={badge.title}
-                                                            x={3}
-                                                            y={1}
-                                                            colour={badge.colour}
-                                                            className="w-fit mb-1"
-                                                        />
-                                                    )}
-
-                                                    {game.season_type === 1 && (
-                                                        <div className="mb-1 text-xs text-zinc-500 tracking-wide">
-                                                            PRESEASON
-                                                        </div>
-                                                    )}
-
-                                                    <p className="text-sm">
-                                                        {new Date(game.date).toLocaleDateString()}
-                                                    </p>
-
-                                                    <h1 className="font-medium">
-                                                        <span className="font-bold">
-                                                            {team.team.full_name}
-                                                        </span>
-                                                        {isHome ? " vs " : " @ "}
-                                                        {opponent}
-                                                    </h1>
-
-                                                    <p className="text-sm">
-                                                        {game.venue_full_name}
-                                                    </p>
-                                                </div>
+                                                <GameHeader
+                                                    game={game}
+                                                    team={team}
+                                                />
                                                 
-                                                {/* Predictions */}
-                                                <div className="ml-4 shrink-0 text-center">
-                                                    <div className="flex gap-4">
-                                                        <div>
-                                                            <p className="text-xs">
-                                                                Slop
-                                                            </p>
-
-                                                            <p
-                                                                className="text-lg font-semibold"
-                                                                style={{
-                                                                    color: game.slop_percentile !== null
-                                                                        ? getHeatColour(game.slop_percentile)
-                                                                        : undefined,
-                                                                }}
-                                                            >
-                                                                {game.slop_percentile !== null
-                                                                    ? `${(game.slop_percentile * 100).toFixed(1)}%`
-                                                                    : "—"}
-                                                            </p>
-                                                        </div>
-
-                                                        <div>
-                                                            <p className="text-xs">
-                                                                Watchability
-                                                            </p>
-
-                                                            <p
-                                                                className="text-lg font-semibold"
-                                                                style={{
-                                                                    color: game.watchability_percentile !== null
-                                                                        ? getHeatColour(1 - game.watchability_percentile)
-                                                                        : undefined,
-                                                                }}
-                                                            >
-                                                                {game.watchability_percentile !== null
-                                                                    ? `${(game.watchability_percentile * 100).toFixed(1)}%`
-                                                                    : "—"}
-                                                            </p>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                                <GameStats
+                                                    slop={game.slop_percentile}
+                                                    watchability={game.watchability_percentile}
+                                                    showScores={false}
+                                                />
                                             </Link>
                                         )
                                     })
@@ -724,15 +767,7 @@ export default function TeamPage({ params }: Props) {
                                 {team.recent_games.length > 0 ? (
                                     team.recent_games.slice(0, recentGamesCount).map((game, index) => {
 
-                                        const slop = game.slop_percentile;
-                                        const watchability = game.watchability_percentile;
-
-                                        const badge = getGameBadge(game);
-
                                         const isHome = game.home_full_name === team.team.full_name;
-                                        const opponent = isHome
-                                            ? game.away_full_name
-                                            : game.home_full_name;
 
                                         const teamScore = isHome
                                             ? game.home_score
@@ -748,8 +783,6 @@ export default function TeamPage({ params }: Props) {
 
                                         const won = teamScore > opponentScore; 
                                         const tie = teamScore === opponentScore;
-
-                                        console.log(game.season_type);
 
                                         return (
                                             <Link
@@ -774,102 +807,18 @@ export default function TeamPage({ params }: Props) {
                                                     hover:bg-zinc-800/50
                                                 "
                                             >
-                                                <div className="flex flex-col gap-1">
-                                                    {badge && (
-                                                        <Badge
-                                                            title={badge.title}
-                                                            x={3}
-                                                            y={1}
-                                                            colour={badge.colour}
-                                                            className="w-fit mb-1"
-                                                        />
-                                                    )}
+                                                <GameHeader
+                                                    game={game}
+                                                    team={team}
+                                                />
 
-                                                    {game.season_type === 1 && (
-                                                        <div className="mb-1 text-xs text-zinc-500 tracking-wide">
-                                                            PRESEASON
-                                                        </div>
-                                                    )}
-
-                                                    <p className="text-sm">
-                                                        {new Date(game.date).toLocaleDateString()}
-                                                    </p>
-
-                                                    <h1 className="font-medium">
-                                                        <span className="font-bold">
-                                                            {team.team.full_name}
-                                                        </span>
-                                                        {isHome ? " vs " : " @ "}
-                                                        {opponent}
-                                                    </h1>
-
-                                                    <p className="text-sm">
-                                                        {game.venue_full_name}
-                                                    </p>
-                                                </div>
-
-                                                <div className="flex flex-col items-end gap-2">
-
-                                                    <p className="flex gap-2 text-2xl font-semibold">
-                                                        <span
-                                                            className={
-                                                                tie 
-                                                                ? "text-yellow-500" 
-                                                                : won
-                                                                    ? "text-green-500"
-                                                                    : "text-red-500"
-                                                            }
-                                                        >
-                                                            {won ? "W" : tie ? "T" : "L"}
-                                                        </span>
-                                                        <span className="text-white">
-                                                            {teamScore} - {opponentScore}
-                                                        </span>
-                                                    </p>
-                                                    
-                                                    {/* Predictions */}
-                                                    <div className="ml-4 shrink-0 text-center">
-                                                        <div className="flex gap-4">
-                                                            <div>
-                                                                <p className="text-xs">
-                                                                    Slop
-                                                                </p>
-
-                                                                <p
-                                                                    className="text-lg font-semibold"
-                                                                    style={{
-                                                                        color: game.slop_percentile !== null
-                                                                            ? getHeatColour(game.slop_percentile)
-                                                                            : undefined,
-                                                                    }}
-                                                                >
-                                                                    {game.slop_percentile !== null
-                                                                        ? `${(game.slop_percentile * 100).toFixed(1)}%`
-                                                                        : "—"}
-                                                                </p>
-                                                            </div>
-
-                                                            <div>
-                                                                <p className="text-xs">
-                                                                    Watchability
-                                                                </p>
-
-                                                                <p
-                                                                    className="text-lg font-semibold"
-                                                                    style={{
-                                                                        color: game.watchability_percentile !== null
-                                                                            ? getHeatColour(1 - game.watchability_percentile)
-                                                                            : undefined,
-                                                                    }}
-                                                                >
-                                                                    {game.watchability_percentile !== null
-                                                                        ? `${(game.watchability_percentile * 100).toFixed(1)}%`
-                                                                        : "—"}
-                                                                </p>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                                <GameStats
+                                                    slop={game.slop_percentile}
+                                                    watchability={game.watchability_percentile}
+                                                    showScores={true}
+                                                    game={game}
+                                                    team={team}
+                                                />
                                             </Link>
                                         );
                                     })
