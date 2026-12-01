@@ -1367,7 +1367,18 @@ function GamesContent() {
                 </div>
 
                 {/* DATE ROW */}
-                <div className="relative w-full overflow-hidden">
+                <div
+                    className="
+                        relative
+                        w-full
+                        overflow-hidden
+                        [--date-tile-width:calc((100vw-5rem)/3)]
+                        sm:[--date-tile-width:calc((100vw-7rem)/5)]
+                        lg:[--date-tile-width:calc((100vw-9rem)/7)]
+                    "
+                    style={{ touchAction: "pan-y" }}
+                    {...swipeHandlers}
+                >
 
                     {/* Previous arrow */}
                     <button
@@ -1413,9 +1424,6 @@ function GamesContent() {
                             left-1/2
                             flex
                             w-max
-                            [--date-tile-width:calc((100vw-5rem)/3)]
-                            sm:[--date-tile-width:calc((100vw-7rem)/5)]
-                            lg:[--date-tile-width:calc((100vw-9rem)/7)]
                         "
                         style={{
                             transform: `translateX(calc(
@@ -1519,30 +1527,6 @@ function GamesContent() {
                                         text-center
                                         transition
                                         hover:bg-zinc-800
-                                        
-                                        ${isDateRange &&
-                                            (formatDate(date) === effectiveStart ||
-                                            formatDate(date) === effectiveEnd)
-                                            ? `
-                                                after:absolute
-                                                after:bottom-0
-                                                after:left-1/4
-                                                after:w-1/2
-                                                after:h-0.5
-                                                after:rounded-full
-                                                after:bg-blue-400/60
-                                            `
-                                            : !isDateRange && i === 15
-                                                ? `
-                                                    after:absolute
-                                                    after:bottom-0
-                                                    after:left-1/4
-                                                    after:w-1/2
-                                                    after:h-0.5
-                                                    after:rounded-full
-                                                    after:bg-blue-400/60
-                                                `
-                                                : ""}
                                     `}
                                 >
 
@@ -1566,6 +1550,26 @@ function GamesContent() {
                             );
                         })}
                     </div>
+
+                    {/* Date selection indicator */}
+                    <div
+                        className="
+                            pointer-events-none
+                            absolute
+                            bottom-0
+                            left-1/2
+                            z-10
+                            h-0.5
+                            -translate-x-1/2
+                            rounded-full
+                            bg-blue-400/60
+                        "
+                        style={{
+                            width: isDateRange
+                                ? "calc(var(--date-tile-width) * 2)"
+                                : "calc(var(--date-tile-width) / 2)",
+                        }}
+                    />
 
                     {/* Next arrow */}
                     <button
