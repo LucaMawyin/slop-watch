@@ -176,6 +176,185 @@ def is_authorized_cache_warm(request: Request):
     except (TypeError, ValueError):
         return False
 
+def validate_games_against_processed(all_games, slot="primary"):
+
+    print(
+        f"[VALIDATION] STARTING | Slot: {slot} | "
+        f"Games received: {len(all_games)}",
+        flush=True,
+    )
+
+    errors = []
+    total_checked = 0
+    total_missing = 0
+    total_date_mismatches = 0
+    total_team_mismatches = 0
+
+    for league in SPORT_CONFIG:
+
+        league_games = [
+            game for game in all_games
+            if game.get("league") == league
+        ]
+
+        if not league_games:
+            continue
+
+        try:
+            _, processed_path = get_dataset_paths(league, slot)
+
+            print(
+                f"[VALIDATION] {league.upper()} | "
+                f"Loading: {processed_path}",
+                flush=True,
+            )
+
+            processed = pd.read_csv(
+                processed_path,
+                dtype={"game_id": str},
+            )
+
+            processed["game_id"] = (
+                processed["game_id"]
+                .str.replace(r"\.0$", "", regex=True)
+            )
+
+            processed["date"] = pd.to_datetime(
+                processed["date"],
+                utc=True,
+                errors="coerce",
+            )
+
+            processed = processed.drop_duplicates(
+                subset=["game_id"],
+                keep="last",
+            )
+
+            processed_lookup = processed.set_index("game_id")
+
+            missing = 0
+            date_mismatches = 0
+            team_mismatches = 0
+            checked = 0
+
+            for game in league_games:
+
+                game_id = str(game.get("game_id"))
+
+                if game_id not in processed_lookup.index:
+
+                    missing += 1
+                    errors.append(
+                        f"{league.upper()} | Game {game_id} "
+                        f"missing from processed CSV"
+                    )
+
+                    continue
+
+                csv_game = processed_lookup.loc[game_id]
+
+                checked += 1
+                total_checked += 1
+
+                # Compare dates
+                prediction_date = pd.to_datetime(
+                    game.get("date"),
+                    utc=True,
+                    errors="coerce",
+                )
+
+                csv_date = csv_game["date"]
+
+                if (
+                    pd.isna(prediction_date)
+                    or pd.isna(csv_date)
+                    or prediction_date != csv_date
+                ):
+
+                    date_mismatches += 1
+
+                    errors.append(
+                        f"{league.upper()} | Game {game_id} "
+                        f"DATE MISMATCH | "
+                        f"Prediction: {prediction_date} | "
+                        f"CSV: {csv_date}"
+                    )
+
+                # Compare team names
+                for side in ("home", "away"):
+
+                    predicted_team = game.get(f"{side}_name")
+                    csv_team = csv_game.get(f"{side}_name")
+
+                    if predicted_team != csv_team:
+
+                        team_mismatches += 1
+
+                        errors.append(
+                            f"{league.upper()} | Game {game_id} "
+                            f"{side.upper()} TEAM MISMATCH | "
+                            f"Prediction: {predicted_team} | "
+                            f"CSV: {csv_team}"
+                        )
+
+            total_missing += missing
+            total_date_mismatches += date_mismatches
+            total_team_mismatches += team_mismatches
+
+            print(
+                f"[VALIDATION] {league.upper()} COMPLETE | "
+                f"Received: {len(league_games)} | "
+                f"Matched IDs: {checked} | "
+                f"Missing: {missing} | "
+                f"Date mismatches: {date_mismatches} | "
+                f"Team mismatches: {team_mismatches}",
+                flush=True,
+            )
+
+        except Exception as e:
+
+            errors.append(
+                f"{league.upper()} | Validation exception: {repr(e)}"
+            )
+
+            print(
+                f"[VALIDATION] ERROR loading {league.upper()}: {repr(e)}",
+                flush=True,
+            )
+
+    print(
+        f"[VALIDATION] SUMMARY | "
+        f"Checked: {total_checked} | "
+        f"Missing: {total_missing} | "
+        f"Date mismatches: {total_date_mismatches} | "
+        f"Team mismatches: {total_team_mismatches} | "
+        f"Errors: {len(errors)}",
+        flush=True,
+    )
+
+    if errors:
+
+        print(
+            f"[VALIDATION] FAILED: {len(errors)} discrepancies",
+            flush=True,
+        )
+
+        for error in errors:
+            print(
+                f"[VALIDATION ERROR] {error}",
+                flush=True,
+            )
+
+        return False
+
+    print(
+        "[VALIDATION] PASSED: All predicted games match processed CSV",
+        flush=True,
+    )
+
+    return True
+
+
 @app.middleware("http")
 async def dataset_reader_middleware(request: Request, call_next):
 
@@ -376,6 +555,40 @@ def warm_cache(version: int):
         unique_games[key] = game
 
     all_games = list(unique_games.values())
+
+    # ---------------------------------
+    # VALIDATE AGAINST PROCESSED CSV
+    # ---------------------------------
+
+    log(
+        f"Starting processed CSV validation "
+        f"for {len(all_games)} unique games"
+    )
+
+    candidate_slot = get_dataset_slot(version)
+
+    log(
+        f"Validating against dataset slot: {candidate_slot}"
+    )
+
+    validation_passed = validate_games_against_processed(
+        all_games,
+        slot=candidate_slot,
+    )
+
+    if not validation_passed:
+
+        success = False
+
+        log(
+            "VALIDATION FAILED. Candidate version will NOT be activated."
+        )
+
+    else:
+
+        log(
+            "VALIDATION PASSED. All games match processed CSV."
+        )
 
     # ---------------------------------
     # WARM TEAM LISTS
