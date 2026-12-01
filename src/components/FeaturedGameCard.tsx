@@ -109,14 +109,23 @@ export default function FeaturedGameCard({
                 {(isLive || isFinal) ? (  
                     <Badge
                         title={isFinal ? "FINAL" : "LIVE"}
-                        x={1}
+                        x={2}
                         y={0.5}
-                        className="border-none self-start"
-                        bgColour="none"
+                        className="self-start rounded-md"
+                        bgColour={
+                            isFinal
+                                ? "bg-sky-950"
+                                : "bg-green-950"
+                        }
                         textColour={
                             isFinal
                                 ? "text-sky-400"
                                 : "text-green-400"
+                        }
+                        borderColour={
+                            isFinal
+                                ? "border-sky-800"
+                                : "border-green-800"
                         }
                     >
                         {isLive && (
