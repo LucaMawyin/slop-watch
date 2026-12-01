@@ -35,7 +35,7 @@ def predict(
         else:
             start_date = start_date.tz_convert("UTC")
 
-    start_date = start_date.normalize()
+    start_date = start_date.normalize() - pd.Timedelta(days=1)
 
     # ---------------------------------
     # GET GAMES IN DATE RANGE

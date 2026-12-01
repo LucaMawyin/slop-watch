@@ -664,32 +664,56 @@ def get_games(
     # COMBINE PROCESSED W/ API
     # ---------------------------------
 
-    if not processed_games.empty and not fetched_games.empty:
-
-        result = pd.concat(
-            [processed_games, fetched_games],
-            ignore_index=True
-        )
-
-    elif not processed_games.empty:
-        result = processed_games
-
-    else:
-        result = fetched_games
-
-    # Remove duplicates
-    if not result.empty and "game_id" in result.columns:
-
-        result["game_id"] = (
-            result["game_id"]
+    if not processed_games.empty:
+        processed_games["game_id"] = (
+            processed_games["game_id"]
             .astype(str)
             .str.strip()
         )
 
-        result = result.drop_duplicates(
-            subset="game_id",
-            keep="first"
+    if not fetched_games.empty:
+        fetched_games["game_id"] = (
+            fetched_games["game_id"]
+            .astype(str)
+            .str.strip()
         )
+
+    if not processed_games.empty and not fetched_games.empty:
+
+        processed_games = (
+            processed_games
+            .drop_duplicates("game_id", keep="last")
+            .set_index("game_id")
+        )
+
+        fetched_games = (
+            fetched_games
+            .drop_duplicates("game_id", keep="last")
+            .set_index("game_id")
+        )
+
+        # Prefer API values & fall back to processed values
+        result = fetched_games.combine_first(processed_games)
+
+        result = result.reset_index()
+
+    elif not processed_games.empty:
+
+        result = processed_games.drop_duplicates(
+            "game_id",
+            keep="last"
+        )
+
+    elif not fetched_games.empty:
+
+        result = fetched_games.drop_duplicates(
+            "game_id",
+            keep="last"
+        )
+
+    else:
+
+        result = pd.DataFrame()
 
     print(
         f"get_games took "

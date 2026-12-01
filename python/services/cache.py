@@ -3,7 +3,7 @@ import redis
 import json
 import hashlib
 import time
-
+from services.json import json_safe
 from config.cache import REDIS_URL
 
 ACTIVE_VERSION_KEY = "slop-watch:active-data-version"
@@ -73,12 +73,13 @@ def get_cached_many(keys: list[str]) -> list:
 
 
 def set_cached(key: str, content, ttl: int = 86400) -> bool:
-
     try:
+        safe_content = json_safe(content)
+
         return bool(
             cache.set(
                 key,
-                json.dumps(content, default=str),
+                json.dumps(safe_content, allow_nan=False),
                 ex=max(1, ttl),
             )
         )

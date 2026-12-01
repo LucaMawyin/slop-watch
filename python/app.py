@@ -18,6 +18,8 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import traceback
+from services.json import json_safe
+
 
 from config.sports import (
     SPORT_CONFIG,
@@ -823,7 +825,127 @@ async def recover_application(request: Request, slot: str):
                 status_code=500,
                 detail=str(e),
             )
-    
+
+
+@router.post("/api/rewarm")
+def rewarm_cache_route(request: Request):
+
+    supplied_secret = request.headers.get("X-Update-Secret")
+    expected_secret = os.getenv("UPDATE_KEY")
+
+    if not expected_secret or supplied_secret != expected_secret:
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized",
+        )
+
+    with lock:
+
+        try:
+            # ---------------------------------
+            # GET CURRENT ACTIVE DATA AND MODELS
+            # ---------------------------------
+
+            active_version = get_data_version()
+            active_slot = get_dataset_slot(active_version)
+
+            model_versions = get_model_versions(active_version)
+
+            if not model_versions:
+                raise RuntimeError(
+                    "No model versions registered for active version"
+                )
+
+            print(
+                f"REWARM: Using active dataset slot {active_slot}",
+                flush=True,
+            )
+
+            print(
+                f"REWARM: Using existing models {model_versions}",
+                flush=True,
+            )
+
+            # ---------------------------------
+            # VALIDATE EXISTING DATA
+            # ---------------------------------
+
+            validate_dataset_slot(active_slot)
+
+            # ---------------------------------
+            # CREATE NEW CACHE VERSION
+            # ---------------------------------
+
+            candidate_version = generate_data_version()
+
+            set_dataset_slot(
+                candidate_version,
+                active_slot,
+            )
+
+            set_model_versions(
+                candidate_version,
+                model_versions,
+            )
+
+            print(
+                f"REWARM: Starting cache warm for {candidate_version}",
+                flush=True,
+            )
+
+            # ---------------------------------
+            # WARM CACHE
+            # ---------------------------------
+
+            warmed = warm_cache(candidate_version)
+
+            if not warmed:
+                raise HTTPException(
+                    status_code=500,
+                    detail={
+                        "success": False,
+                        "message": (
+                            "Cache warming failed. "
+                            "Previous version remains active."
+                        ),
+                        "candidate_version": str(candidate_version),
+                        "active_version": str(active_version),
+                    },
+                )
+
+            # ---------------------------------
+            # ACTIVATE NEW CACHE VERSION
+            # ---------------------------------
+
+            set_data_version(candidate_version)
+
+            print(
+                f"REWARM SUCCESSFUL: {candidate_version}",
+                flush=True,
+            )
+
+            return {
+                "success": True,
+                "message": "Cache successfully rewarmed without updating data or models.",
+                "previous_version": str(active_version),
+                "active_version": str(candidate_version),
+                "dataset_slot": active_slot,
+                "model_versions": model_versions,
+            }
+
+        except HTTPException:
+            raise
+
+        except Exception as e:
+
+            traceback.print_exc()
+
+            raise HTTPException(
+                status_code=500,
+                detail=str(e),
+            )
+
+
 @router.post("/api/update/data")
 def update_data_route(request: Request):
 
@@ -2160,13 +2282,12 @@ async def game_score(game_id: str, request: Request):
 
         if parsed_date.tzinfo is None:
             cache_date = parsed_date.strftime("%Y-%m-%d")
-            normalized_date = parsed_date.tz_localize("UTC").normalize()
         else:
             cache_date = parsed_date.tz_convert(
                 ZoneInfo("America/Toronto")
             ).strftime("%Y-%m-%d")
 
-            normalized_date = parsed_date.normalize()
+        normalized_date = parsed_date.normalize()
 
     except Exception:
         return JSONResponse(
@@ -2636,18 +2757,6 @@ def unslugify(value):
         word.capitalize()
         for word in value.split("-")
     )
-
-def json_safe(value):
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-
-    if isinstance(value, np.generic):
-        return value.item()
-
-    if pd.isna(value):
-        return None
-
-    return value
 
 app.include_router(router)
 

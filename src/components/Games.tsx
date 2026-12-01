@@ -1479,6 +1479,8 @@ function GamesContent() {
                                 date.setDate(startDate.getDate() + (i - 15));
                             }
 
+                            const isToday = formatDate(date) === formatDate(new Date());
+
                             return (
                                 <button
                                     key={i}
@@ -1543,11 +1545,17 @@ function GamesContent() {
                                                 : ""}
                                     `}
                                 >
+
                                     <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                                        {date.toLocaleDateString("en-US", { weekday: "short" })}
+                                        {isToday
+                                            ? "Today"
+                                            : date.toLocaleDateString("en-US", { weekday: "short" })
+                                        }
                                     </span>
 
-                                    <span className="text-3xl font-bold text-white">
+                                    <span className={`text-3xl font-bold ${
+                                        isToday ? "text-blue-400" : "text-white"
+                                    }`}>
                                         {date.getDate()}
                                     </span>
 

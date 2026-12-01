@@ -79,7 +79,7 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
             (item) => item.id === mostWatchable?.league
         );
 
-        const liveGames = todaysGames.filter((game) => {
+        const liveGames = games.filter((game) => {
             const date = new Date(game.date).getTime();
 
             return (
