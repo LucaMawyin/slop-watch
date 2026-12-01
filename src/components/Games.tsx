@@ -1075,13 +1075,11 @@ function GamesContent() {
         );
     };
 
-    const [dateRowStart, setDateRowStart] = useState(effectiveStart!);
     const [dateRowClickOffset, setDateRowClickOffset] = useState<number | null>(null);
 
     const pendingDateClick = useRef<string | null>(null);
 
     useLayoutEffect(() => {
-        setDateRowStart(effectiveStart!);
         setDateRowClickOffset(null);
         pendingDateClick.current = null;
 
@@ -1158,6 +1156,12 @@ function GamesContent() {
         };
     }, []);
 
+    const isDateRange = effectiveStart !== effectiveEnd;
+
+    const rangeDates = [
+        new Date(`${effectiveStart}T00:00:00`),
+        new Date(`${effectiveEnd}T00:00:00`),
+    ];
 
     return (
         <main className="
@@ -1171,7 +1175,7 @@ function GamesContent() {
             <div className="
                 flex
                 flex-col
-                gap-6
+                gap-2
                 w-full
                 justify-center
             ">
@@ -1272,7 +1276,6 @@ function GamesContent() {
                             flex
                             flex-col
                             gap-3
-                            pt-2
                             sm:flex-row
                             sm:justify-end
                         ">
@@ -1379,23 +1382,28 @@ function GamesContent() {
                         aria-label="Previous day"
                         className="
                             absolute
-                            left-2
-                            sm:left-4
-                            top-1/2
+                            left-0
+                            top-0
+                            bottom-0
                             z-10
-                            -translate-y-1/2
-                            rounded-full
-                            border
-                            border-zinc-700
-                            bg-zinc-900
-                            p-2
-                            text-white
-                            transition
-                            hover:bg-zinc-800
-                            disabled:opacity-40
+                            flex
+                            items-center
+                            justify-start
+                            w-12
+                            sm:w-16
+                            pl-2
+                            sm:pl-4
+                            bg-linear-to-r
+                            from-zinc-950
+                            via-zinc-950/70
+                            to-transparent
+                            text-zinc-400
+                            transition-colors
+                            hover:text-white
+                            disabled:opacity-30
                         "
                     >
-                        <ChevronLeft size={20} />
+                        <ChevronLeft size={22} strokeWidth={1.8} />
                     </button>
 
                     <div
@@ -1412,6 +1420,7 @@ function GamesContent() {
                         style={{
                             transform: `translateX(calc(
                                 -50%
+                                ${isDateRange ? " + (var(--date-tile-width) / 2)" : ""}
                                 ${
                                     dragging
                                         ? " + var(--date-swipe-offset, 0px)"
@@ -1454,8 +1463,21 @@ function GamesContent() {
                     
                         {Array.from({ length: 31 }, (_, i) => {
 
-                            const date = new Date(`${dateRowStart}T00:00:00`);
-                            date.setDate(date.getDate() - (15 - i))
+                            const startDate = new Date(`${effectiveStart}T00:00:00`);
+                            const endDate = new Date(`${effectiveEnd}T00:00:00`);
+
+                            const date = new Date(startDate);
+
+                            if (isDateRange) {
+                                if (i <= 14) {
+                                    date.setDate(startDate.getDate() + (i - 14));
+                                } else {
+                                    date.setTime(endDate.getTime());
+                                    date.setDate(endDate.getDate() + (i - 15));
+                                }
+                            } else {
+                                date.setDate(startDate.getDate() + (i - 15));
+                            }
 
                             return (
                                 <button
@@ -1474,7 +1496,9 @@ function GamesContent() {
 
                                         if (targetDate === effectiveStart) return;
 
-                                        const steps = i - 15;
+                                        const steps = isDateRange
+                                            ? i - 14.5
+                                            : i - 15;
 
                                         pendingDateClick.current = targetDate;
 
@@ -1494,17 +1518,29 @@ function GamesContent() {
                                         transition
                                         hover:bg-zinc-800
                                         
-                                        ${i === 15 
+                                        ${isDateRange &&
+                                            (formatDate(date) === effectiveStart ||
+                                            formatDate(date) === effectiveEnd)
                                             ? `
-                                                after:absolute 
-                                                after:bottom-0 
-                                                after:left-1/4 
-                                                after:w-1/2 
-                                                after:h-0.5 
-                                                after:rounded-full 
+                                                after:absolute
+                                                after:bottom-0
+                                                after:left-1/4
+                                                after:w-1/2
+                                                after:h-0.5
+                                                after:rounded-full
                                                 after:bg-blue-400/60
                                             `
-                                            : ""}
+                                            : !isDateRange && i === 15
+                                                ? `
+                                                    after:absolute
+                                                    after:bottom-0
+                                                    after:left-1/4
+                                                    after:w-1/2
+                                                    after:h-0.5
+                                                    after:rounded-full
+                                                    after:bg-blue-400/60
+                                                `
+                                                : ""}
                                     `}
                                 >
                                     <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
@@ -1536,23 +1572,28 @@ function GamesContent() {
                         aria-label="Next day"
                         className="
                             absolute
-                            right-2
-                            sm:right-4
-                            top-1/2
+                            right-0
+                            top-0
+                            bottom-0
                             z-10
-                            -translate-y-1/2
-                            rounded-full
-                            border
-                            border-zinc-700
-                            bg-zinc-900
-                            p-2
-                            text-white
-                            transition
-                            hover:bg-zinc-800
-                            disabled:opacity-40
+                            flex
+                            items-center
+                            justify-end
+                            w-12
+                            sm:w-16
+                            pr-2
+                            sm:pr-4
+                            bg-linear-to-l
+                            from-zinc-950
+                            via-zinc-950/70
+                            to-transparent
+                            text-zinc-400
+                            transition-colors
+                            hover:text-white
+                            disabled:opacity-30
                         "
                     >
-                        <ChevronRight size={20} />
+                        <ChevronRight size={22} strokeWidth={1.8} />
                     </button>
                 </div>
 
