@@ -71,8 +71,8 @@ export default function useSwipeNavigation({
         velocity.current = 0;
     }, []);
 
-    const resetTrackOffset = (element: HTMLElement) => {
-        const track = element.querySelector<HTMLElement>(
+    const resetTrackOffset = () => {
+        const track = document.querySelector<HTMLElement>(
             "[data-swipe-track]"
         );
 
@@ -249,7 +249,7 @@ export default function useSwipeNavigation({
         lastX.current = touch.clientX;
         lastTime.current = now;
 
-        const track = e.currentTarget.querySelector<HTMLElement>(
+        const track = document.querySelector<HTMLElement>(
             "[data-swipe-track]"
         );
 
@@ -289,7 +289,7 @@ export default function useSwipeNavigation({
         resetGesture();
 
         if (!isValidSwipe) {
-            resetTrackOffset(e.currentTarget);
+            resetTrackOffset();
 
             // Animate height back to the current panel.
             onSwipeProgress?.(0, true);
@@ -302,7 +302,7 @@ export default function useSwipeNavigation({
         const distance = e.currentTarget.clientWidth + 16;
         const swipeDirection = deltaX < 0 ? "left" : "right";
 
-        const track = e.currentTarget.querySelector<HTMLElement>(
+        const track = document.querySelector<HTMLElement>(
             "[data-swipe-track]"
         );
 
@@ -314,7 +314,7 @@ export default function useSwipeNavigation({
     };
 
     const handleTouchCancel = (e: React.TouchEvent<HTMLElement>) => {
-        resetTrackOffset(e.currentTarget);
+        resetTrackOffset();
         resetGesture();
 
         // Animate height back to the current panel.
