@@ -60,7 +60,11 @@ export default function DayPickerClient({
         const todayRange = { from: today, to: today };
 
         setRange(todayRange);
+        setAppliedRange(todayRange);
         setMonth(today);
+
+        onChange(todayRange);
+        setOpen(false);
     };
 
     const today = new Date();

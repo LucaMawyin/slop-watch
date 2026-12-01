@@ -1138,6 +1138,27 @@ function GamesContent() {
         return () => observer.disconnect();
     }, [updateSwipeHeight]);
 
+    const lastScrollY = useRef(0);
+    useEffect(() => {
+        const handleScroll = () => {
+            const currentScrollY = window.scrollY;
+            const scrollingDown = currentScrollY > lastScrollY.current;
+
+            if (scrollingDown && currentScrollY > 50) {
+                setShowFilters(false);
+            }
+
+            lastScrollY.current = currentScrollY;
+        };
+
+        window.addEventListener("scroll", handleScroll, { passive: true });
+
+        return () => {
+            window.removeEventListener("scroll", handleScroll);
+        };
+    }, []);
+
+
     return (
         <main className="
             w-full 
@@ -1232,97 +1253,115 @@ function GamesContent() {
                     </div>
                 </div>
 
-                {/* FILTERS */}
-                {showFilters && (
-                    <div className="
-                        flex
-                        flex-wrap
-                        justify-end
-                        gap-2
-                        animate-in
-                        fade-in
-                        slide-in-from-top-1
-                        duration-150
-                    ">
-                        <div className="relative">
-                            <select
-                                value={sortBy}
-                                onChange={(e) => {
-                                    const value = e.target.value as
-                                        | "slop"
-                                        | "date"
-                                        | "watchability"
-                                        | "watchable-slop"
-                                        | "overall"
-                                        | "live";
+                {/* FILTERS DRAWER */}
+                <div
+                    className={`
+                        grid
+                        transition-[grid-template-rows,opacity]
+                        duration-300
+                        ease-in-out
+                        ${showFilters
+                            ? "grid-rows-[1fr] opacity-100"
+                            : "grid-rows-[0fr] opacity-0"
+                        }
+                    `}
+                    aria-hidden={!showFilters}
+                >
+                    <div className="overflow-hidden">
+                        <div className="
+                            flex
+                            flex-col
+                            gap-3
+                            pt-2
+                            sm:flex-row
+                            sm:justify-end
+                        ">
+                            <div className="relative w-full sm:w-auto">
+                                <select
+                                    value={sortBy}
+                                    onChange={(e) => {
+                                        const value = e.target.value as
+                                            | "slop"
+                                            | "date"
+                                            | "watchability"
+                                            | "watchable-slop"
+                                            | "overall"
+                                            | "live";
 
-                                    setSortBy(value);
-                                    setSortDirection(
-                                        value === "slop" ||
-                                        value === "watchability" ||
-                                        value === "watchable-slop" ||
-                                        value === "overall"
-                                            ? "desc"
-                                            : "asc"
-                                    );
-                                }}
-                                className="
-                                    appearance-none
-                                    rounded-lg
-                                    border
-                                    border-zinc-700
-                                    bg-zinc-900
-                                    px-3
-                                    py-2
-                                    pr-9
-                                    text-sm
-                                    text-zinc-200
-                                    outline-none
-                                "
-                            >
-                                <option value="live">Live</option>
-                                <option value="date">Date</option>
-                                <option value="slop">Slop</option>
-                                <option value="watchability">Watchability</option>
-                                <option value="watchable-slop">Watchable Slop</option>
-                                <option value="overall">Overall</option>
-                            </select>
-                            <ChevronDown
-                                size={16}
-                                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
-                            />
-                        </div>
+                                        setSortBy(value);
+                                        setSortDirection(
+                                            value === "slop" ||
+                                            value === "watchability" ||
+                                            value === "watchable-slop" ||
+                                            value === "overall"
+                                                ? "desc"
+                                                : "asc"
+                                        );
+                                    }}
+                                    tabIndex={showFilters ? 0 : -1}
+                                    className="
+                                        w-full
+                                        appearance-none
+                                        rounded-lg
+                                        border
+                                        border-zinc-700
+                                        bg-zinc-900
+                                        px-3
+                                        py-2
+                                        pr-9
+                                        text-sm
+                                        text-zinc-200
+                                        outline-none
+                                        sm:w-auto
+                                    "
+                                >
+                                    <option value="live">Live</option>
+                                    <option value="date">Date</option>
+                                    <option value="slop">Slop</option>
+                                    <option value="watchability">Watchability</option>
+                                    <option value="watchable-slop">Watchable Slop</option>
+                                    <option value="overall">Overall</option>
+                                </select>
+                                <ChevronDown
+                                    size={16}
+                                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                                />
+                            </div>
 
-                        <div className="relative">
-                            <select
-                                value={sortDirection}
-                                onChange={(e) =>
-                                    setSortDirection(e.target.value as "asc" | "desc")
-                                }
-                                className="
-                                    appearance-none
-                                    rounded-lg
-                                    border
-                                    border-zinc-700
-                                    bg-zinc-900
-                                    px-3
-                                    py-2
-                                    pr-9
-                                    text-sm
-                                    text-zinc-200
-                                    outline-none
-                                "
-                            >
-                                <option value="asc">Ascending</option>
-                                <option value="desc">Descending</option>
-                            </select>
-                            <ChevronDown
-                                size={16}
-                                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
-                            />
+                            <div className="relative w-full sm:w-auto">
+                                <select
+                                    value={sortDirection}
+                                    onChange={(e) =>
+                                        setSortDirection(e.target.value as "asc" | "desc")
+                                    }
+                                    tabIndex={showFilters ? 0 : -1}
+                                    className="
+                                        w-full
+                                        appearance-none
+                                        rounded-lg
+                                        border
+                                        border-zinc-700
+                                        bg-zinc-900
+                                        px-3
+                                        py-2
+                                        pr-9
+                                        text-sm
+                                        text-zinc-200
+                                        outline-none
+                                        sm:w-auto
+                                    "
+                                >
+                                    <option value="asc">Ascending</option>
+                                    <option value="desc">Descending</option>
+                                </select>
+                                <ChevronDown
+                                    size={16}
+                                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                                />
+                            </div>
                         </div>
                     </div>
-                )}
+                </div>
 
                 {/* DATE ROW */}
                 <div className="relative w-full overflow-hidden">
