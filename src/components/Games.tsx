@@ -990,7 +990,7 @@ function GamesContent() {
                 
                 <>
                     <div className="
-                        mt-6 
+                        mt-6
                         grid 
                         auto-rows-fr
                         grid-cols-1 
@@ -1030,7 +1030,7 @@ function GamesContent() {
 
         if (sorted.length === 0) {
             return (
-                <div className="mt-8 rounded-xl border border-zinc-800 bg-zinc-900 p-8 text-center">
+                <div className="mt-6 rounded-xl border border-zinc-800 bg-zinc-900 p-8 text-center">
                     <h2 className="text-lg font-semibold">
                         No games found
                     </h2>
@@ -1051,7 +1051,7 @@ function GamesContent() {
 
         return (
             <div className="
-                mt-8
+                mt-6
                 grid
                 auto-rows-fr
                 grid-cols-1
