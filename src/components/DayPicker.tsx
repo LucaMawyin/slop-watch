@@ -1,6 +1,7 @@
 
 "use client";
 
+import { CalendarDays } from "lucide-react";
 import { useState, useEffect } from "react";
 import { DayPicker, DateRange } from "react-day-picker";
 import "react-day-picker/style.css";
@@ -69,14 +70,24 @@ export default function DayPickerClient({
             <button
                 type="button"
                 onClick={handleOpen}
+                aria-label="Select date range"
+                title="Select date range"
                 className="
-                    rounded-lg border border-zinc-700
-                    bg-zinc-900 px-3 py-2 text-sm
-                    text-white outline-none transition
-                    hover:border-zinc-600 focus:border-zinc-500
+                    rounded-lg
+                    border
+                    border-zinc-700
+                    bg-zinc-900
+                    p-2
+                    text-zinc-300
+                    outline-none
+                    transition
+                    hover:border-zinc-600
+                    hover:bg-zinc-800
+                    hover:text-white
+                    focus:border-zinc-500
                 "
             >
-                📅 {dateLabel}
+                <CalendarDays size={20} />
             </button>
 
             {open && (

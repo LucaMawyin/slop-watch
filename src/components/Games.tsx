@@ -13,7 +13,7 @@ import {
 import { useRouter, useSearchParams, useParams } from "next/navigation";
 import DayPickerClient from "@/components/DayPicker";
 import GamesSkeleton from "@/components/GamesSkeleton";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, X } from "lucide-react";
 import { leagues } from "@/lib/leagues";
 import { slugify } from "@/lib/slugify";
 import useSwipeNavigation from "@/lib/useSwipeNavigation";
@@ -35,12 +35,6 @@ function GamesContent() {
     const [previousLoading, setPreviousLoading] = useState(true);
     const [nextLoading, setNextLoading] = useState(true);
 
-    const [dateRowAnimation, setDateRowAnimation] = useState<
-        "next" | "previous" | null
-    >(null);
-
-    const pendingDateRowAnimation = useRef<"next" | "previous" | null>(null);
-
     const gamesCache = useRef(
         new Map<string, { games: Game[]; version: string }>()
     );
@@ -61,6 +55,12 @@ function GamesContent() {
         | "live" 
         | "watchable-slop"
     >("live");
+
+
+    const dateRowTrackRef = useRef<HTMLDivElement>(null);
+    const dateRowStepRef = useRef(0);
+
+    const [showFilters, setShowFilters] = useState(false);
 
     const [visibleCount, setVisibleCount] = useState(9);
     const [ sortDirection, setSortDirection ] = useState("asc");
@@ -174,13 +174,15 @@ function GamesContent() {
         (progress: number, animate = false) => {
             swipeProgressRef.current = progress;
 
-            const heights = {
-                previous: previousPanelRef.current?.offsetHeight ?? 0,
-                current: currentPanelRef.current?.offsetHeight ?? 0,
-                next: nextPanelRef.current?.offsetHeight ?? 0,
-            };
+            // Synchronize date row with card drag
+            if (dateRowTrackRef.current) {
+                dateRowTrackRef.current.style.setProperty(
+                    "--date-swipe-offset",
+                    `${-progress * dateRowStepRef.current}px`
+                );
+            }
 
-            panelHeightsRef.current = heights;
+            const heights = panelHeightsRef.current;
 
             if (heights.current === 0) return;
 
@@ -199,11 +201,15 @@ function GamesContent() {
 
             if (!container || height <= 0) return;
 
-            container.style.transition = animate
-                ? "height 250ms ease-out"
-                : "none";
+            const nextHeight = `${height}px`;
 
-            container.style.height = `${height}px`;
+            if (container.style.height !== nextHeight) {
+                container.style.transition = animate
+                    ? "height 250ms ease-out"
+                    : "none";
+
+                container.style.height = nextHeight;
+            }
         },
         []
     );
@@ -221,11 +227,9 @@ function GamesContent() {
         ...swipeHandlers
     } = useSwipeNavigation({
         onSwipeLeft: () => {
-            pendingDateRowAnimation.current = "next";
             router.push(getShiftedDateUrl(1));
         },
         onSwipeRight: () => {
-            pendingDateRowAnimation.current = "previous";
             router.push(getShiftedDateUrl(-1));
         },
         onSwipeProgress: updateSwipeHeight,
@@ -1021,47 +1025,6 @@ function GamesContent() {
         </>
     );
 
-    const [dateRowStart, setDateRowStart] = useState(effectiveStart!);
-    const [dateRowOffset, setDateRowOffset] = useState(0);
-
-    const pendingDateRowStart = useRef<string | null>(null);
-    const dateRowDirection = useRef<"next" | "previous" | null>(null);
-
-    const dateNavigationPending = useRef(false);
-
-    const navigateByDate = (direction: "left" | "right") => {
-        if (dateNavigationPending.current || dateRowOffset !== 0) return;
-
-        const width = swipeContainerRef.current?.clientWidth;
-        if (!width) return;
-
-        dateNavigationPending.current = true;
-
-        const days = direction === "left" ? 1 : -1;
-
-        const currentDate = new Date(`${effectiveStart}T00:00:00`);
-        currentDate.setDate(currentDate.getDate() + days);
-
-        pendingDateRowStart.current = formatDate(currentDate);
-
-        setDateRowOffset(days === 1 ? -1 : 1);
-
-        navigate(direction, width + 16);
-    };
-
-    useEffect(() => {
-        // Let in progress arrow animation finish
-        if (pendingDateRowStart.current) return;
-
-        // Keep row synchronized with url changes
-        setDateRowStart(effectiveStart!);
-        setDateRowOffset(0);
-    }, [dateKey]);
-
-    useEffect(() => {
-        dateNavigationPending.current = false;
-    }, [dateKey]);
-
     const renderGames = (items: Game[]) => {
         const sorted = sortGames(items);
 
@@ -1112,16 +1075,68 @@ function GamesContent() {
         );
     };
 
-    useEffect(() => {
-        const animation = pendingDateRowAnimation.current;
+    const [dateRowStart, setDateRowStart] = useState(effectiveStart!);
+    const [dateRowClickOffset, setDateRowClickOffset] = useState<number | null>(null);
 
-        if (!animation) return;
+    const pendingDateClick = useRef<string | null>(null);
 
-        setDateRowAnimation(animation);
-        pendingDateRowAnimation.current = null;
+    useLayoutEffect(() => {
+        setDateRowStart(effectiveStart!);
+        setDateRowClickOffset(null);
+        pendingDateClick.current = null;
+
+        dateRowTrackRef.current?.style.removeProperty(
+            "--date-swipe-offset"
+        );
     }, [dateKey]);
 
-    const dateRowTouchStart = useRef<{ x: number; y: number } | null>(null);
+    useLayoutEffect(() => {
+        const track = dateRowTrackRef.current;
+        if (!track) return;
+
+        const updateStep = () => {
+            const tile = track.children[0] as HTMLElement | undefined;
+            if (!tile) return;
+
+            const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+
+            dateRowStepRef.current =
+                tile.getBoundingClientRect().width + gap;
+        };
+
+        updateStep();
+
+        const observer = new ResizeObserver(updateStep);
+        observer.observe(track);
+
+        return () => observer.disconnect();
+    }, []);
+
+    useLayoutEffect(() => {
+        const updateHeights = () => {
+            panelHeightsRef.current = {
+                previous: previousPanelRef.current?.offsetHeight ?? 0,
+                current: currentPanelRef.current?.offsetHeight ?? 0,
+                next: nextPanelRef.current?.offsetHeight ?? 0,
+            };
+
+            updateSwipeHeight(swipeProgressRef.current);
+        };
+
+        const panels = [
+            previousPanelRef.current,
+            currentPanelRef.current,
+            nextPanelRef.current,
+        ].filter((panel): panel is HTMLDivElement => panel !== null);
+
+        const observer = new ResizeObserver(updateHeights);
+
+        panels.forEach((panel) => observer.observe(panel));
+
+        updateHeights();
+
+        return () => observer.disconnect();
+    }, [updateSwipeHeight]);
 
     return (
         <main className="
@@ -1140,17 +1155,10 @@ function GamesContent() {
                 justify-center
             ">
                 {/* HEADER */}
-                <div className="
-                    flex
-                    flex-wrap
-                    items-center
-                    justify-between
-                    gap-4
-                ">
+                <div className="flex items-start justify-between gap-3">
+
                     <h1 className="
-                        w-full
-                        text-center
-                        text-4xl
+                        text-3xl
                         font-bold
                         sm:w-auto
                         sm:text-left
@@ -1161,177 +1169,177 @@ function GamesContent() {
                         }
                     </h1>
 
-                    {/* FILTERS */}
-                    <div className="
-                        flex
-                        w-full
-                        flex-wrap
-                        items-center
-                        justify-between
-                        gap-3
-                        sm:w-auto
-                    ">
+                    <div className="flex items-center gap-2">
 
-
-
-                        <div className="
-                            flex 
-                            items-center 
-                            justify-center
-                            gap-3
-                            w-full
-                            sm:w-fit
-                        ">
-                            {/* SLOP | DATE | WATCHABILITY */}
-                            <div className="relative">
-                                <select
-                                    value={sortBy}
-                                    onChange={(e) =>{
-                                        const value = e.target.value as 
-                                            "slop" 
-                                            | "date" 
-                                            | "watchability" 
-                                            | "watchable-slop"
-                                            | "overall"
-                                            | "live";
-
-                                        setSortBy(value);
-                                        setSortDirection(
-                                            value === "slop" ||
-                                            value === "watchability" ||
-                                            value === "watchable-slop" ||
-                                            value === "overall"
-                                                ? "desc"
-                                                : "asc"
-                                        );
-                                    }}
-                                    className="
-                                        appearance-none
-                                        rounded-lg
-                                        px-3
-                                        py-2
-                                        pr-9
-                                        text-sm
-                                        outline-none
-                                        transition
-                                        border
-                                        border-zinc-700
-                                        text-zinc-200
-                                        bg-zinc-900
-                                        hover:border-zinc-600
-                                        focus:border-zinc-500
-                                    "
-                                >
-                                    <option value="live">Live</option>
-                                    <option value="date">Date</option>
-                                    <option value="slop">Slop</option>
-                                    <option value="watchability">Watchability</option>
-                                    <option value="watchable-slop">Watchable Slop</option>
-                                    <option value="overall">Overall</option>
-
-                                </select>
-                                <ChevronDown
-                                    size={16}
-                                    className="
-                                        pointer-events-none
-                                        absolute
-                                        right-3
-                                        top-1/2
-                                        -translate-y-1/2
-                                        text-zinc-400
-                                    "
-                                />
-                            </div>
-
-                            {/* ASC | DESC */}
-                            <div className="relative">
-                                <select
-                                    value={sortDirection}
-                                    onChange={(e) =>
-                                        setSortDirection(e.target.value as "asc" | "desc")
+                        {/* CALENDAR */}
+                        <DayPickerClient
+                            key={`${start ?? "default"}-${end ?? "default"}`}
+                            initialMonth={
+                                start ? new Date(`${start}T00:00:00`) : new Date()
+                            }
+                            initialRange={
+                                start && end
+                                    ? {
+                                        from: new Date(`${start}T00:00:00`),
+                                        to: new Date(`${end}T00:00:00`),
                                     }
-                                    className="
-                                        appearance-none
-                                        rounded-lg
-                                        px-3
-                                        py-2
-                                        pr-9
-                                        text-sm
-                                        outline-none
-                                        transition
-                                        border
-                                        border-zinc-700
-                                        text-zinc-200
-                                        bg-zinc-900
-                                        hover:border-zinc-600
-                                        focus:border-zinc-500
-                                    "
-                                >
-                                    <option value="asc">Ascending</option>
-                                    <option value="desc">Descending</option>
-                                </select>
+                                    : {
+                                        from: new Date(),
+                                        to: new Date(
+                                            new Date().setDate(
+                                                new Date().getDate() + defaultDays
+                                            )
+                                        ),
+                                    }
+                            }
+                            onChange={(range) => {
+                                if (!range?.from || !range?.to) return;
 
-                                <ChevronDown
-                                    size={16}
-                                    className="
-                                        pointer-events-none
-                                        absolute
-                                        right-3
-                                        top-1/2
-                                        -translate-y-1/2
-                                        text-zinc-400
-                                    "
-                                />
-                            </div>                        
-                        </div>
+                                const params = new URLSearchParams(searchParams.toString());
+                                params.set("start", formatDate(range.from));
+                                params.set("end", formatDate(range.to));
+
+                                router.push(`${gamesBaseUrl}?${params.toString()}`);
+                            }}
+                        />
+
+                        {/* FILTER TOGGLE */}
+                        <button
+                            type="button"
+                            onClick={() => setShowFilters((current) => !current)}
+                            aria-label="Toggle filters"
+                            aria-expanded={showFilters}
+                            className="
+                                rounded-lg
+                                border
+                                border-zinc-700
+                                bg-zinc-900
+                                p-2
+                                text-zinc-300
+                                transition
+                                hover:bg-zinc-800
+                                hover:text-white
+                            "
+                        >
+                            {showFilters
+                                ? <X size={20} />
+                                : <SlidersHorizontal size={20} />
+                            }
+                        </button>
 
                     </div>
                 </div>
 
+                {/* FILTERS */}
+                {showFilters && (
+                    <div className="
+                        flex
+                        flex-wrap
+                        justify-end
+                        gap-2
+                        animate-in
+                        fade-in
+                        slide-in-from-top-1
+                        duration-150
+                    ">
+                        <div className="relative">
+                            <select
+                                value={sortBy}
+                                onChange={(e) => {
+                                    const value = e.target.value as
+                                        | "slop"
+                                        | "date"
+                                        | "watchability"
+                                        | "watchable-slop"
+                                        | "overall"
+                                        | "live";
+
+                                    setSortBy(value);
+                                    setSortDirection(
+                                        value === "slop" ||
+                                        value === "watchability" ||
+                                        value === "watchable-slop" ||
+                                        value === "overall"
+                                            ? "desc"
+                                            : "asc"
+                                    );
+                                }}
+                                className="
+                                    appearance-none
+                                    rounded-lg
+                                    border
+                                    border-zinc-700
+                                    bg-zinc-900
+                                    px-3
+                                    py-2
+                                    pr-9
+                                    text-sm
+                                    text-zinc-200
+                                    outline-none
+                                "
+                            >
+                                <option value="live">Live</option>
+                                <option value="date">Date</option>
+                                <option value="slop">Slop</option>
+                                <option value="watchability">Watchability</option>
+                                <option value="watchable-slop">Watchable Slop</option>
+                                <option value="overall">Overall</option>
+                            </select>
+                            <ChevronDown
+                                size={16}
+                                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                            />
+                        </div>
+
+                        <div className="relative">
+                            <select
+                                value={sortDirection}
+                                onChange={(e) =>
+                                    setSortDirection(e.target.value as "asc" | "desc")
+                                }
+                                className="
+                                    appearance-none
+                                    rounded-lg
+                                    border
+                                    border-zinc-700
+                                    bg-zinc-900
+                                    px-3
+                                    py-2
+                                    pr-9
+                                    text-sm
+                                    text-zinc-200
+                                    outline-none
+                                "
+                            >
+                                <option value="asc">Ascending</option>
+                                <option value="desc">Descending</option>
+                            </select>
+                            <ChevronDown
+                                size={16}
+                                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                            />
+                        </div>
+                    </div>
+                )}
+
                 {/* DATE ROW */}
-                <div 
-                    className="relative w-full overflow-hidden"
-                    style={{ touchAction: "pan-y" }}
-                    onTouchStart={(e) => {
-                        const touch = e.touches[0];
-
-                        dateRowTouchStart.current = {
-                            x: touch.clientX,
-                            y: touch.clientY,
-                        };
-                    }}
-                    onTouchEnd={(e) => {
-                        if (!dateRowTouchStart.current) return;
-
-                        const touch = e.changedTouches[0];
-
-                        const deltaX = touch.clientX - dateRowTouchStart.current.x;
-                        const deltaY = touch.clientY - dateRowTouchStart.current.y;
-
-                        dateRowTouchStart.current = null;
-
-                        if (Math.abs(deltaX) < 40 || Math.abs(deltaX) < Math.abs(deltaY)) {
-                            return;
-                        }
-
-                        if (deltaX < 0) {
-                            navigateByDate("left");
-                        } else {
-                            navigateByDate("right");
-                        }
-                    }}
-                >
+                <div className="relative w-full overflow-hidden">
 
                     {/* Previous arrow */}
                     <button
                         type="button"
-                        onClick={() => navigateByDate("right")}
+                        onClick={() => {
+                            navigate(
+                                "right",
+                                (swipeContainerRef.current?.clientWidth ?? 0) + 16
+                            );
+                        }}
+                        disabled={transitioning || resetting}
                         aria-label="Previous day"
-                        disabled={dateNavigationPending.current || dateRowOffset !== 0}
                         className="
                             absolute
-                            left-0
-                            sm:left-16
+                            left-2
+                            sm:left-4
                             top-1/2
                             z-10
                             -translate-y-1/2
@@ -1350,68 +1358,112 @@ function GamesContent() {
                     </button>
 
                     <div
-                        className="date-row-track relative left-1/2 flex w-max gap-4"
+                        ref={dateRowTrackRef}
+                        className="
+                            relative
+                            left-1/2
+                            flex
+                            w-max
+                            [--date-tile-width:calc((100vw-5rem)/3)]
+                            sm:[--date-tile-width:calc((100vw-7rem)/5)]
+                            lg:[--date-tile-width:calc((100vw-9rem)/7)]
+                        "
                         style={{
-                            transform: `translateX(calc(-50% ${
-                                dateRowOffset === -1
-                                    ? "- (var(--date-tile-width) + 1rem)"
-                                    : dateRowOffset === 1
-                                        ? "+ (var(--date-tile-width) + 1rem)"
-                                        : ""
-                            }))`,
-                            transition: dateRowOffset !== 0
-                                ? "transform 250ms ease-out"
-                                : "none",
+                            transform: `translateX(calc(
+                                -50%
+                                ${
+                                    dragging
+                                        ? " + var(--date-swipe-offset, 0px)"
+                                        : transitioning
+                                            ? direction === "left"
+                                                ? " - var(--date-tile-width)"
+                                                : " + var(--date-tile-width)"
+                                            : dateRowClickOffset !== null
+                                                ? ` + ${dateRowClickOffset}px`
+                                                : ""
+                                }
+                            ))`,
+                            transition:
+                                dragging || resetting
+                                    ? "none"
+                                    : transitioning || dateRowClickOffset !== null
+                                        ? "transform 250ms ease-out"
+                                        : "none",
+                            willChange: "transform",
                         }}
                         onTransitionEnd={(e) => {
                             if (
                                 e.target !== e.currentTarget ||
                                 e.propertyName !== "transform" ||
-                                dateRowOffset === 0
+                                pendingDateClick.current === null
                             ) {
                                 return;
                             }
 
-                            if (pendingDateRowStart.current) {
-                                setDateRowStart(pendingDateRowStart.current);
-                                pendingDateRowStart.current = null;
-                            }
+                            const targetDate = pendingDateClick.current;
+                            pendingDateClick.current = null;
 
-                            setDateRowOffset(0);
+                            const params = new URLSearchParams(searchParams.toString());
+                            params.set("start", targetDate);
+                            params.set("end", targetDate);
+
+                            router.push(`${gamesBaseUrl}?${params.toString()}`);
                         }}
                     >
                     
-                        {Array.from({ length: 11 }, (_, i) => {
+                        {Array.from({ length: 31 }, (_, i) => {
 
                             const date = new Date(`${dateRowStart}T00:00:00`);
-                            date.setDate(date.getDate() - (5 - i))
+                            date.setDate(date.getDate() - (15 - i))
 
                             return (
-                                <div
+                                <button
                                     key={i}
+                                    type="button"
+                                    onClick={() => {
+                                        if (
+                                            transitioning ||
+                                            resetting ||
+                                            pendingDateClick.current !== null
+                                        ) {
+                                            return;
+                                        }
+
+                                        const targetDate = formatDate(date);
+
+                                        if (targetDate === effectiveStart) return;
+
+                                        const steps = i - 15;
+
+                                        pendingDateClick.current = targetDate;
+
+                                        setDateRowClickOffset(-(steps * dateRowStepRef.current));
+                                    }}
                                     className={`
+                                        relative
                                         flex
-                                        w-[calc((100vw-2rem)/3)]
-                                        sm:w-[calc((100vw-4rem)/5)]
-                                        lg:w-[calc((100vw-6rem)/7)]
+                                        w-(--date-tile-width)
                                         shrink-0
                                         flex-col
                                         items-center
                                         justify-center
                                         gap-1
-                                        rounded-xl
-                                        border
                                         py-2
                                         text-center
                                         transition
-                                        hover:border-zinc-500
                                         hover:bg-zinc-800
                                         
-                                        ${
-                                            i === 5
-                                                ? "border-blue-500 bg-blue-500/10"
-                                                : "border-zinc-700 bg-zinc-900"
-                                        }
+                                        ${i === 15 
+                                            ? `
+                                                after:absolute 
+                                                after:bottom-0 
+                                                after:left-1/4 
+                                                after:w-1/2 
+                                                after:h-0.5 
+                                                after:rounded-full 
+                                                after:bg-blue-400/60
+                                            `
+                                            : ""}
                                     `}
                                 >
                                     <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
@@ -1425,7 +1477,7 @@ function GamesContent() {
                                     <span className="text-sm text-zinc-400">
                                         {date.toLocaleDateString("en-US", { month: "short", year: "numeric" })}
                                     </span>
-                                </div>
+                                </button>
                             );
                         })}
                     </div>
@@ -1433,13 +1485,18 @@ function GamesContent() {
                     {/* Next arrow */}
                     <button
                         type="button"
-                        onClick={() => navigateByDate("left")}
+                        onClick={() => {
+                            navigate(
+                                "left",
+                                (swipeContainerRef.current?.clientWidth ?? 0) + 16
+                            );
+                        }}
+                        disabled={transitioning || resetting}
                         aria-label="Next day"
-                        disabled={dateNavigationPending.current || dateRowOffset !== 0}
                         className="
                             absolute
-                            right-0
-                            sm:right-16
+                            right-2
+                            sm:right-4
                             top-1/2
                             z-10
                             -translate-y-1/2
