@@ -1158,10 +1158,12 @@ function GamesContent() {
                 <div className="flex items-start justify-between gap-3">
 
                     <h1 className="
-                        text-3xl
+                        flex
+                        text-4xl
                         font-bold
                         sm:w-auto
                         sm:text-left
+                        ml-2
                     ">
                         {displayName
                             ? `Upcoming ${displayName.charAt(0).toUpperCase() + displayName.slice(1)} Games`
@@ -1169,7 +1171,7 @@ function GamesContent() {
                         }
                     </h1>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 mt-1.5">
 
                         {/* CALENDAR */}
                         <DayPickerClient
