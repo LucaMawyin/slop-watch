@@ -94,7 +94,7 @@ export default function FeaturedGameCard({
             `}
         >
             {/* Header */}
-            <div className="flex items-center justify-between pb-2">
+            <div className="flex items-center justify-between pb-3">
                 <div className="max-w-1/2 text-sm text-zinc-400">
                     {new Date(game.date).toLocaleString([], {
                         weekday: "short",
@@ -106,7 +106,30 @@ export default function FeaturedGameCard({
                     })}
                 </div>
 
-                {badge && (
+                {(isLive || isFinal) ? (  
+                    <Badge
+                        title={isFinal ? "FINAL" : "LIVE"}
+                        x={1}
+                        y={0.5}
+                        className="border-none self-start"
+                        bgColour="none"
+                        textColour={
+                            isFinal
+                                ? "text-sky-400"
+                                : "text-green-400"
+                        }
+                    >
+                        {isLive && (
+                            <span className="
+                                h-1.5
+                                w-1.5
+                                animate-pulse
+                                rounded-full
+                                bg-green-400
+                            " />
+                        )}
+                    </Badge>
+                ) : badge && (
                     <Badge
                         title={badge.title}
                         x={3}
@@ -118,7 +141,17 @@ export default function FeaturedGameCard({
 
             {/* League */}
             {currentLeague && (
-                <div className="mb-3 text-lg font-semibold text-white">
+                <div className="
+                    flex
+                    flex-row
+                    items-center
+                    justify-between
+                    gap-2
+                    mb-3 
+                    text-lg 
+                    font-semibold 
+                    text-white
+                ">
                     <Link
                         href={`/${currentLeague}`}
                         onClick={(e) => e.stopPropagation()}
@@ -126,6 +159,15 @@ export default function FeaturedGameCard({
                     >
                         {leagueName}
                     </Link>
+
+                    {(isLive || isFinal) && badge && (
+                        <Badge
+                            title={badge.title}
+                            x={3}
+                            y={1}
+                            colour={badge.colour}
+                        />
+                    )}
                 </div>
             )}
 
@@ -206,46 +248,6 @@ export default function FeaturedGameCard({
                             </div>
                         )}
                     </div>
-
-                    {/* Scores */}
-                    {showScores && (
-                        <div className="
-                            mt-4
-                            flex
-                            py-4
-                            justify-evenly
-                            items-center
-                        ">
-
-                            <Badge
-                                title={isFinal ? "FINAL" : "LIVE"}
-                                x={3}
-                                y={1}
-                                className="border-none"
-                                bgColour={
-                                    isFinal
-                                        ? "bg-sky-950"
-                                        : "bg-green-950"
-                                }
-                                textColour={
-                                    isFinal
-                                        ? "text-sky-400"
-                                        : "text-green-400"
-                                }
-                            >
-                                {isLive && (
-                                    <span className="
-                                        h-1.5
-                                        w-1.5
-                                        animate-pulse
-                                        rounded-full
-                                        bg-green-400
-                                    " />
-                                )}
-                            </Badge>
-
-                        </div>
-                    )}
 
                     <div className="
                         w-1/2 
