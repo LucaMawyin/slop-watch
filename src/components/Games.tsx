@@ -1186,11 +1186,12 @@ function GamesContent() {
                 justify-center
             ">
                 {/* HEADER */}
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-4">
 
                     <h1 className="
                         flex
-                        text-4xl
+                        text-3xl
+                        sm:text-4xl
                         font-bold
                         sm:w-auto
                         sm:text-left
