@@ -857,6 +857,12 @@ function GamesContent() {
                         : bGroup - aGroup;
                 }
 
+                if (aGroup === 1) {
+                    return sortDirection === "desc"
+                        ? aTime - bTime
+                        : bTime - aTime;
+                }
+
                 comparison = aTime - bTime;
 
                 return sortDirection === "desc"

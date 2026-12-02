@@ -192,10 +192,25 @@ def validate_games_against_processed(all_games, slot="primary"):
 
     for league in SPORT_CONFIG:
 
-        league_games = [
+        all_league_games = [
             game for game in all_games
             if game.get("league") == league
         ]
+
+        league_games = [
+            game for game in all_league_games
+            if game.get("actual_slop") is not None
+        ]
+
+        skipped = len(all_league_games) - len(league_games)
+
+        print(
+            f"[VALIDATION] {league.upper()} | "
+            f"Total games: {len(all_league_games)} | "
+            f"Completed: {len(league_games)} | "
+            f"Skipped (not completed): {skipped}",
+            flush=True,
+        )
 
         if not league_games:
             continue
@@ -240,6 +255,7 @@ def validate_games_against_processed(all_games, slot="primary"):
             for game in league_games:
 
                 game_id = str(game.get("game_id"))
+                game_id = re.sub(r"\.0$", "", game_id)
 
                 if game_id not in processed_lookup.index:
 
@@ -270,14 +286,20 @@ def validate_games_against_processed(all_games, slot="primary"):
                     or pd.isna(csv_date)
                     or prediction_date != csv_date
                 ):
-
                     date_mismatches += 1
+
+                    delta = (
+                        prediction_date - csv_date
+                        if pd.notna(prediction_date) and pd.notna(csv_date)
+                        else None
+                    )
 
                     errors.append(
                         f"{league.upper()} | Game {game_id} "
                         f"DATE MISMATCH | "
-                        f"Prediction: {prediction_date} | "
-                        f"CSV: {csv_date}"
+                        f"Prediction: {prediction_date.isoformat() if pd.notna(prediction_date) else 'NaT'} | "
+                        f"CSV: {csv_date.isoformat() if pd.notna(csv_date) else 'NaT'} | "
+                        f"Difference: {delta}"
                     )
 
                 # Compare team names
@@ -286,7 +308,17 @@ def validate_games_against_processed(all_games, slot="primary"):
                     predicted_team = game.get(f"{side}_name")
                     csv_team = csv_game.get(f"{side}_name")
 
-                    if predicted_team != csv_team:
+                    predicted_normalized = (
+                        str(predicted_team).strip().casefold()
+                        if predicted_team is not None else None
+                    )
+
+                    csv_normalized = (
+                        str(csv_team).strip().casefold()
+                        if csv_team is not None else None
+                    )
+
+                    if predicted_normalized != csv_normalized:
 
                         team_mismatches += 1
 
@@ -448,6 +480,8 @@ def warm_cache(version: int):
         "X-Cache-Warm-Key": secret,
     }
 
+    failure_reasons = []
+
     success = True
 
     warm_start = time.perf_counter()
@@ -543,6 +577,7 @@ def warm_cache(version: int):
 
         if not fallback_success:
             success = False
+            failure_reasons.append("One or more league game requests failed")
 
     # Remove duplicates
     unique_games = {}
@@ -577,12 +612,8 @@ def warm_cache(version: int):
     )
 
     if not validation_passed:
-
         success = False
-
-        log(
-            "VALIDATION FAILED. Candidate version will NOT be activated."
-        )
+        failure_reasons.append("Processed CSV validation failed")
 
     else:
 
@@ -617,6 +648,9 @@ def warm_cache(version: int):
 
         except Exception as e:
             success = False
+            failure_reasons.append(
+                f"{league} team-list warming failed: {repr(e)}"
+            )
             log(f"FAILED {league} teams list: {repr(e)}")
 
     # ---------------------------------
@@ -861,11 +895,8 @@ def warm_cache(version: int):
 
                 if error:
                     success = False
-
-                    print(
-                        f"[WARM] PERMANENT FAILURE "
-                        f"{result_type}: {task_data} - {error}",
-                        flush=True,
+                    failure_reasons.append(
+                        f"{result_type} warming failed: {task_data} - {error}"
                     )
 
                 elif result_type == "team":
@@ -897,6 +928,15 @@ def warm_cache(version: int):
         f"in {time.perf_counter() - warm_start:.2f}s",
         flush=True,
     )
+
+    if failure_reasons:
+        print("[WARM] FAILED SUMMARY:", flush=True)
+
+        for reason in failure_reasons:
+            print(f"[WARM] FAILURE: {reason}", flush=True)
+
+    else:
+        print("[WARM] ALL CACHE WARMING STEPS PASSED", flush=True)
 
     return success
 
