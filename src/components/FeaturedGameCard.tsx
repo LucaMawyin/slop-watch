@@ -94,7 +94,7 @@ export default function FeaturedGameCard({
             `}
         >
             {/* Header */}
-            <div className="flex items-center justify-between pb-3">
+            <div className="flex justify-between pb-3">
                 <div className="max-w-1/2 text-sm text-zinc-400">
                     {new Date(game.date).toLocaleString([], {
                         weekday: "short",
@@ -111,7 +111,7 @@ export default function FeaturedGameCard({
                         title={isFinal ? "FINAL" : "LIVE"}
                         x={2}
                         y={0.5}
-                        className="self-start rounded-md"
+                        className="rounded-md"
                         bgColour={
                             isFinal
                                 ? "bg-sky-950"
