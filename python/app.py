@@ -675,28 +675,50 @@ def warm_cache(version: int):
 
         # Collect game details within preview date range
         if game_id is not None and game_date:
-            game_date_str = str(game_date)[:10]
 
-            if preview_start <= game_date_str <= preview_end:
+            try:
+                game_timestamp = pd.Timestamp(game_date)
 
-                game_cache_key = make_cache_key(
-                    "game",
-                    version,
-                    {
-                        "game_id": str(game_id),
-                        "league": league,
-                        "date": pd.Timestamp(game_date_str).normalize().isoformat(),
-                    },
+                if game_timestamp.tzinfo is None:
+                    game_timestamp = game_timestamp.tz_localize("UTC")
+
+                # Match the frontend's getLocalDate() timezone
+                game_date_str = game_timestamp.tz_convert(
+                    ZoneInfo("America/Toronto")
+                ).strftime("%Y-%m-%d")
+
+                if preview_start <= game_date_str <= preview_end:
+
+                    normalized_date = (
+                        pd.Timestamp(game_date_str)
+                        .normalize()
+                        .isoformat()
+                    )
+
+                    game_cache_key = make_cache_key(
+                        "game",
+                        version,
+                        {
+                            "game_id": str(game_id),
+                            "league": league,
+                            "date": normalized_date,
+                        },
+                    )
+
+                    if get_cached(game_cache_key) is None:
+                        games_to_warm.add((
+                            str(game_id),
+                            league,
+                            game_date_str,
+                        ))
+                    else:
+                        games_cached += 1
+
+            except Exception as e:
+                log(
+                    f"Invalid game date for {league} / {game_id}: {e}"
                 )
 
-                if get_cached(game_cache_key) is None:
-                    games_to_warm.add((
-                        str(game_id),
-                        league,
-                        game_date_str,
-                    ))
-                else:
-                    games_cached += 1
 
         # Collect home and away teams
         for side in ("home", "away"):
