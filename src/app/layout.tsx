@@ -8,7 +8,7 @@ const description = "Find the sloppiest upcoming sports games. Slop Watch ranks 
 const siteUrl = "https://slopwatchsports.com"
 
 export const metadata : Metadata = {
-    title : "Slop Watch",
+    title : "Slop Watch Sports",
     applicationName: "Slop Watch Sports",
     category: "sports",
     description: description,
@@ -79,7 +79,7 @@ export default function RootLayout({
         "@type": "Organization",
         "@id": `${siteUrl}/#organization`,
         name: "Slop Watch Sports",
-        alternateName: "Slop Watch",
+        alternateName: "Slop Watch Sports",
         url: siteUrl,
         description,
         logo: `${siteUrl}/og-image.png`,
