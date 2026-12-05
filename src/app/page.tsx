@@ -277,7 +277,7 @@ export default function Home() {
             <section className="
                 flex
                 flex-col
-                gap-2
+                gap-3
                 border-b
                 border-zinc-800
                 pb-8
@@ -291,6 +291,25 @@ export default function Home() {
                     Some games are pure slop.
                     Find out which is which.
                 </p>
+
+                <a
+                    href="/docs"
+                    className="
+                        inline-flex 
+                        w-fit 
+                        items-center 
+                        gap-1 
+                        text-sm 
+                        font-medium 
+                        text-zinc-500 
+                        transition 
+                        hover:text-white!
+                        hover:no-underline!
+                    "
+                >
+                    Learn about Slop Watch
+                    <span aria-hidden="true">→</span>
+                </a>
             </section>
 
             {error && games.length === 0 ? (

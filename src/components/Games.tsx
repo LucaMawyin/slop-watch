@@ -151,10 +151,19 @@ function GamesContent() {
 
         const params = new URLSearchParams(window.location.search);
 
-        params.set("start", nextStart);
-        params.set("end", nextEnd);
+        const today = formatDate(new Date());
 
-        return `${window.location.pathname}?${params.toString()}`;
+        if (nextStart === today && nextEnd === today) {
+            params.delete("start");
+            params.delete("end");
+        } else {
+            params.set("start", nextStart);
+            params.set("end", nextEnd);
+        }
+
+        const query = params.toString();
+
+        return `${window.location.pathname}${query ? `?${query}` : ""}`;
     };
 
     const swipeContainerRef = useRef<HTMLDivElement>(null);
@@ -1469,10 +1478,20 @@ function GamesContent() {
                             pendingDateClick.current = null;
 
                             const params = new URLSearchParams(searchParams.toString());
-                            params.set("start", targetDate);
-                            params.set("end", targetDate);
 
-                            router.push(`${gamesBaseUrl}?${params.toString()}`);
+                            const today = formatDate(new Date());
+
+                            if (targetDate === today) {
+                                params.delete("start");
+                                params.delete("end");
+                            } else {
+                                params.set("start", targetDate);
+                                params.set("end", targetDate);
+                            }
+
+                            const query = params.toString();
+
+                            router.push(`${gamesBaseUrl}${query ? `?${query}` : ""}`);
                         }}
                     >
                     
