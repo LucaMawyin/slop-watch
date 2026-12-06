@@ -1,8 +1,13 @@
 import numpy as np
 import pandas as pd
 from pandas.errors import DtypeWarning
-from config.sports import SPORT_CONFIG
 import warnings
+
+from config.sports import SPORT_CONFIG
+from services.games import (
+    get_game_status,
+    get_game_phase,
+)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
@@ -526,6 +531,8 @@ def get_live_score(
         return {
             "home_score": None,
             "away_score": None,
+            "status": None,
+            "game_phase": None,
         }
 
     games["game_id"] = (
@@ -542,9 +549,14 @@ def get_live_score(
         return {
             "home_score": None,
             "away_score": None,
+            "status": None,
+            "game_phase": None,
         }
 
     game = game.iloc[0]
+
+    status = get_game_status(game, league)
+    game_phase = get_game_phase(game)
 
     home_score = game.get("home_score")
     away_score = game.get("away_score")
@@ -562,4 +574,6 @@ def get_live_score(
     return {
         "home_score": home_score,
         "away_score": away_score,
+        "status": status,
+        "game_phase": game_phase,
     }

@@ -8,6 +8,7 @@ import TeamLogo from "@/components/TeamLogo";
 import { getHeatColour } from "@/lib/getHeatColour";
 import { getLocalDate } from "@/lib/getLocalDate";
 import { getSlopBadge } from "@/lib/getSlopBadge";
+import { getStatusBadgeLabel } from "@/lib/getStatusBadgeLabel";
 import { leagues } from "@/lib/leagues";
 import { slugify } from "@/lib/slugify";
 import { Game, GAME_PHASES, GAME_STATUSES, LiveScore } from "@/lib/types";
@@ -335,84 +336,28 @@ export default function PreviewPage({ params }: Props) {
         ? getHeatColour(1 - watchability)
         : undefined;
 
+    const gameHasStarted = new Date(game.date).getTime() <= now;
+
     const isFinal =
         game.status === GAME_STATUSES.FINAL ||
         game.actual_slop != null;
 
-    const isLive =
-        game.status === GAME_STATUSES.LIVE &&
-        !isFinal &&
-        new Date(game.date).getTime() <= now;
+    const isLive = gameHasStarted && !isFinal;
 
-    const getStatusBadgeLabel = () => {
-        const status = isFinal
+    const statusBadgeLabel = getStatusBadgeLabel(
+        isFinal
             ? GAME_STATUSES.FINAL
-            : game.status;
+            : isLive
+                ? GAME_STATUSES.LIVE
+                : game.status,
+        game.game_phase
+    );
 
-        const phase = game.game_phase;
-
-        if (status === GAME_STATUSES.FINAL) {
-            switch (phase) {
-                case GAME_PHASES.OVERTIME:
-                    return "FINAL OT";
-
-                case GAME_PHASES.SHOOTOUT:
-                    return "FINAL SO";
-
-                case GAME_PHASES.EXTRA_TIME:
-                    return "FINAL AET";
-
-                case GAME_PHASES.PENALTIES:
-                    return "FINAL PEN";
-
-                default:
-                    return "FINAL";
-            }
-        }
-
-        switch (status) {
-            case GAME_STATUSES.SCHEDULED:
-                return "SCHEDULED";
-
-            case GAME_STATUSES.LIVE:
-                switch (phase) {
-                    case GAME_PHASES.OVERTIME:
-                        return "LIVE OT";
-
-                    case GAME_PHASES.EXTRA_TIME:
-                        return "LIVE ET";
-
-                    case GAME_PHASES.SHOOTOUT:
-                        return "LIVE SO";
-
-                    case GAME_PHASES.PENALTIES:
-                        return "LIVE PEN";
-
-                    case GAME_PHASES.HALFTIME:
-                        return "HALFTIME";
-
-                    case GAME_PHASES.INTERMISSION:
-                        return "INTERMISSION";
-
-                    default:
-                        return "LIVE";
-                }
-
-            case GAME_STATUSES.POSTPONED:
-                return "POSTPONED";
-
-            case GAME_STATUSES.CANCELLED:
-                return "CANCELLED";
-
-            case GAME_STATUSES.SUSPENDED:
-                return "SUSPENDED";
-
-            default:
-                return null;
-        }
-    };
-
-    const statusBadgeLabel = getStatusBadgeLabel();
+    const showScores =
+        isFinal ||
+        (isLive &&
+            game.home_score !== null &&
+            game.away_score !== null);
 
     return (
         <main className="w-full p-6 text-white">
@@ -528,14 +473,7 @@ export default function PreviewPage({ params }: Props) {
                                 </div>
 
                                 <div className="hidden sm:block">
-                                    {(
-                                        game.actual_slop !== null ||
-                                        (
-                                            new Date(game.date).getTime() <= now &&
-                                            game.home_score !== null &&
-                                            game.away_score !== null
-                                        )
-                                    ) ? (
+                                    {showScores ? (
                                         <>
                                             <Badge
                                                 title={statusBadgeLabel ?? "LIVE"}
@@ -611,14 +549,7 @@ export default function PreviewPage({ params }: Props) {
 
 
                     {/* MOBILE SCORE */}
-                    {(
-                        game.actual_slop !== null ||
-                        (
-                            new Date(game.date).getTime() <= now &&
-                            game.home_score !== null &&
-                            game.away_score !== null
-                        )
-                    ) && (
+                    {showScores && (
                         <div className="
                             mt-4
                             text-center
@@ -952,6 +883,7 @@ export default function PreviewPage({ params }: Props) {
                                                 <div>
                                                     <div className="text-xs mb-1 text-zinc-500">
                                                         {new Date(recent_game.date).toLocaleDateString([], {
+                                                            weekday: "short",
                                                             month: "short",
                                                             day: "numeric",
                                                             year: "numeric",
@@ -1089,6 +1021,7 @@ export default function PreviewPage({ params }: Props) {
                                                 <div>
                                                     <div className="text-xs mb-1 text-zinc-500">
                                                         {new Date(recent_game.date).toLocaleDateString([], {
+                                                            weekday: "short",
                                                             month: "short",
                                                             day: "numeric",
                                                             year: "numeric",

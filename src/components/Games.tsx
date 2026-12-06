@@ -745,10 +745,9 @@ function GamesContent() {
 
                         const score: LiveScore = await response.json();
 
-                        console.log("Score response:", {
-                            game_id: game.game_id,
-                            league: game.league,
-                            score,
+                        console.log("Live game update:", {
+                            game,
+                            liveStatus: game.status,
                         });
 
                         return {

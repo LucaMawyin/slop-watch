@@ -22,85 +22,6 @@ type Props = {
     }>;
 };
 
-function getStatusBadge(game: Game) {
-    const isFinal =
-        game.status === GAME_STATUSES.FINAL ||
-        game.actual_slop != null;
-
-    const isLive =
-        game.status === GAME_STATUSES.LIVE &&
-        !isFinal;
-
-    const status = isFinal
-        ? GAME_STATUSES.FINAL
-        : game.status;
-
-    const phase = game.game_phase;
-
-    let title: string | null = null;
-
-    if (status === GAME_STATUSES.FINAL) {
-        switch (phase) {
-            case GAME_PHASES.OVERTIME:
-                title = "FINAL OT";
-                break;
-            case GAME_PHASES.SHOOTOUT:
-                title = "FINAL SO";
-                break;
-            case GAME_PHASES.EXTRA_TIME:
-                title = "FINAL AET";
-                break;
-            case GAME_PHASES.PENALTIES:
-                title = "FINAL PEN";
-                break;
-            default:
-                title = "FINAL";
-        }
-    } else if (status === GAME_STATUSES.LIVE) {
-        switch (phase) {
-            case GAME_PHASES.OVERTIME:
-                title = "LIVE OT";
-                break;
-            case GAME_PHASES.EXTRA_TIME:
-                title = "LIVE ET";
-                break;
-            case GAME_PHASES.SHOOTOUT:
-                title = "LIVE SO";
-                break;
-            case GAME_PHASES.PENALTIES:
-                title = "LIVE PEN";
-                break;
-            case GAME_PHASES.HALFTIME:
-                title = "HALFTIME";
-                break;
-            case GAME_PHASES.INTERMISSION:
-                title = "INTERMISSION";
-                break;
-            default:
-                title = "LIVE";
-        }
-    } else {
-        switch (status) {
-            case GAME_STATUSES.SCHEDULED:
-                title = "SCHEDULED";
-                break;
-            case GAME_STATUSES.POSTPONED:
-                title = "POSTPONED";
-                break;
-            case GAME_STATUSES.CANCELLED:
-                title = "CANCELLED";
-                break;
-            case GAME_STATUSES.SUSPENDED:
-                title = "SUSPENDED";
-                break;
-        }
-    }
-
-    return title
-        ? { title, isFinal, isLive }
-        : null;
-}
-
 function GameHeader(props : {
     game: Game,
     team: Team,
@@ -139,7 +60,12 @@ function GameHeader(props : {
             )}
 
             <p className="text-sm">
-                {new Date(props.game.date).toLocaleDateString()}
+                {new Date(props.game.date).toLocaleDateString("en-US", {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                })}
             </p>
 
             <h1 className="
@@ -148,11 +74,13 @@ function GameHeader(props : {
                 flex-wrap 
                 wrap-normal
             ">
-                <span className="font-bold">
-                    {props.team.team.full_name}&nbsp;
+                <span className="wrap-normal font-bold truncate">
+                    {props.team.team.name}&nbsp;
                 </span>
-                {isHome ? " vs " : " @ "}
-                {opponent}
+                {isHome ? "vs" : "@"}&nbsp;
+                <span className="truncate">
+                    {opponent}
+                </span>
             </h1>
 
             <p className="text-sm">
@@ -412,6 +340,7 @@ export default function TeamPage({ params }: Props) {
 
             const liveGames = currentTeam.upcoming_games.filter(
                 (game) =>
+                    game.status !== GAME_STATUSES.FINAL &&
                     game.actual_slop == null &&
                     new Date(game.date).getTime() <= nowRef.current
             );
@@ -436,21 +365,56 @@ export default function TeamPage({ params }: Props) {
                             return current;
                         }
 
+                        const updatedUpcomingGames = current.upcoming_games.map((currentGame) =>
+                            String(currentGame.game_id) === String(game.game_id)
+                                ? {
+                                    ...currentGame,
+                                    home_score: updatedGame.home_score ?? currentGame.home_score,
+                                    away_score: updatedGame.away_score ?? currentGame.away_score,
+                                    status: updatedGame.status ?? currentGame.status,
+                                    game_phase: updatedGame.game_phase ?? currentGame.game_phase,
+                                    actual_slop: updatedGame.actual_slop ?? currentGame.actual_slop,
+                                    actual_watchability:
+                                        updatedGame.actual_watchability ?? currentGame.actual_watchability,
+                                    watchability_percentile:
+                                        updatedGame.watchability_percentile ?? currentGame.watchability_percentile,
+                                    slop_percentile:
+                                        updatedGame.slop_percentile ?? currentGame.slop_percentile,
+                                }
+                                : currentGame
+                        );
+
+                        const completedGames = updatedUpcomingGames.filter(
+                            (currentGame) =>
+                                currentGame.status === GAME_STATUSES.FINAL ||
+                                currentGame.actual_slop != null
+                        );
+
+                        const remainingUpcomingGames = updatedUpcomingGames.filter(
+                            (currentGame) =>
+                                currentGame.status !== GAME_STATUSES.FINAL &&
+                                currentGame.actual_slop == null
+                        );
+
+                        const completedGameIds = new Set(
+                            completedGames.map((completedGame) => String(completedGame.game_id))
+                        );
+
+                        const recentGames = [
+                            ...completedGames,
+                            ...current.recent_games.filter(
+                                (recentGame) =>
+                                    !completedGameIds.has(String(recentGame.game_id))
+                            ),
+                        ].sort(
+                            (a, b) =>
+                                new Date(b.date).getTime() - new Date(a.date).getTime()
+                        );
+
                         return {
                             ...current,
-                            upcoming_games: current.upcoming_games.map((currentGame) =>
-                                String(currentGame.game_id) === String(game.game_id)
-                                    ? {
-                                        ...currentGame,
-                                        home_score: updatedGame.home_score ?? currentGame.home_score,
-                                        away_score: updatedGame.away_score ?? currentGame.away_score,
-                                        actual_slop: updatedGame.actual_slop ?? currentGame.actual_slop,
-                                        actual_watchability: updatedGame.actual_watchability ?? currentGame.actual_watchability,
-                                        watchability_percentile: updatedGame.watchability_percentile ?? currentGame.watchability_percentile,
-                                        slop_percentile: updatedGame.slop_percentile ?? currentGame.slop_percentile,
-                                    }
-                                    : currentGame
-                            ),
+                            upcoming_games: remainingUpcomingGames,
+                            recent_games: recentGames,
                         };
                     });
 
@@ -482,6 +446,7 @@ export default function TeamPage({ params }: Props) {
 
         return (
             age >= 0 &&
+            game.status !== GAME_STATUSES.FINAL &&
             game.actual_slop == null
         );
     });

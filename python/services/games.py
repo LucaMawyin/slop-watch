@@ -39,8 +39,19 @@ def get_game_status(row, league):
 
     # Soccer
     else:
-
-        raw = str(row.get("status", "")).upper()
+        raw = " ".join(
+            str(row.get(column, ""))
+            for column in [
+                "status",
+                "status_type_name",
+                "status_type_description",
+                "status_type_state",
+                "status_type_detail",
+                "status_type_short_detail",
+                "status_type_alt_detail",
+            ]
+            if pd.notna(row.get(column))
+        ).upper()
 
     if any(term in raw for term in ["POSTPONED"]):
         status = "POSTPONED"
