@@ -92,7 +92,36 @@ def get_game_status(row, league):
     return encode_game_status(status)
 
 
-def get_game_phase(row):
+def get_game_phase(row, league):
+
+    existing_phase = pd.to_numeric(
+        row.get("game_phase"),
+        errors="coerce",
+    )
+
+    valid_phases = set(
+        # Numeric values from the phase enum
+        encode_game_phase(name)
+        for name in [
+            "UNKNOWN",
+            "NOT_STARTED",
+            "REGULATION",
+            "OVERTIME",
+            "EXTRA_TIME",
+            "SHOOTOUT",
+            "PENALTIES",
+            "HALFTIME",
+            "INTERMISSION",
+        ]
+    )
+
+    if pd.notna(existing_phase) and int(existing_phase) in valid_phases:
+        existing_detail = row.get("phase_detail")
+
+        if pd.notna(existing_detail) and str(existing_detail).strip():
+            return int(existing_phase), existing_detail
+
+        existing_phase = int(existing_phase)
 
     phase_fields = [
         "status_type_detail",
@@ -100,6 +129,9 @@ def get_game_phase(row):
         "status_detail",
         "game_status",
         "status",
+        "period_name",
+        "inning_half",
+        "half_inning",
     ]
 
     details = " ".join(
@@ -108,28 +140,131 @@ def get_game_phase(row):
         if pd.notna(row.get(column))
     ).upper()
 
+    phase = "UNKNOWN"
+    phase_detail = None
+
+    # ---------------------------------
+    # BROAD PHASE
+    # ---------------------------------
+
     if "SHOOTOUT" in details or "FINAL/SO" in details:
         phase = "SHOOTOUT"
+        phase_detail = "SHOOTOUT"
 
     elif "PENALT" in details or "FINAL/PEN" in details:
         phase = "PENALTIES"
+        phase_detail = "PENALTIES"
 
     elif "EXTRA TIME" in details or "AET" in details:
         phase = "EXTRA_TIME"
+        phase_detail = "EXTRA TIME"
 
     elif "OVERTIME" in details or "/OT" in details:
         phase = "OVERTIME"
+        phase_detail = "OVERTIME"
 
     elif "HALFTIME" in details or "HALF TIME" in details:
         phase = "HALFTIME"
+        phase_detail = "HALFTIME"
 
     elif "INTERMISSION" in details:
         phase = "INTERMISSION"
+        phase_detail = "INTERMISSION"
 
+    elif "STATUS_FIRST_HALF" in details:
+        phase = "REGULATION"
+        phase_detail = "1ST HALF"
+
+    elif "STATUS_SECOND_HALF" in details:
+        phase = "REGULATION"
+        phase_detail = "2ND HALF"
+
+    # ---------------------------------
+    # SPORT-SPECIFIC DESCRIPTORS
+    # ---------------------------------
+
+    elif league == "mlb":
+
+        # Prefer a provider-supplied description when available.
+        phase = "REGULATION"
+
+        inning = pd.to_numeric(
+            row.get("inning", row.get("period")),
+            errors="coerce"
+        )
+
+        if pd.notna(inning):
+
+            inning = int(inning)
+
+            if "BOTTOM" in details:
+                phase_detail = f"BOTTOM {inning}{_ordinal(inning)}"
+
+            elif "TOP" in details:
+                phase_detail = f"TOP {inning}{_ordinal(inning)}"
+
+            else:
+                phase_detail = f"{inning}{_ordinal(inning)} INNING"
+
+    elif league in ["nba", "wnba", "nfl", "cfb"]:
+
+        period = pd.to_numeric(
+            row.get(
+                "status_period",
+                row.get("period", row.get("period_number"))
+            ),
+            errors="coerce"
+        )
+
+        if pd.notna(period):
+
+            period = int(period)
+
+            if league in ["nfl", "cfb"]:
+
+                if period > 4:
+                    phase = "OVERTIME"
+                    phase_detail = "OVERTIME"
+                else:
+                    phase = "REGULATION"
+                    phase_detail = f"{period}{_ordinal(period)} QUARTER"
+
+            else:
+
+                if period > 4:
+                    phase = "OVERTIME"
+                    phase_detail = "OVERTIME"
+                else:
+                    phase = "REGULATION"
+                    phase_detail = f"{period}{_ordinal(period)} QUARTER"
+
+    elif league in ["nhl", "pwhl"]:
+
+        phase = "REGULATION"
+
+        period = pd.to_numeric(
+            row.get("period", row.get("period_number")),
+            errors="coerce"
+        )
+
+        if pd.notna(period):
+            period = int(period)
+            phase_detail = f"{period}{_ordinal(period)} PERIOD"
+
+    return encode_game_phase(phase), phase_detail
+
+
+def _ordinal(number):
+    if 10 <= number % 100 <= 20:
+        suffix = "TH"
     else:
-        phase = "UNKNOWN"
+        suffix = {
+            1: "ST",
+            2: "ND",
+            3: "RD",
+        }.get(number % 10, "TH")
 
-    return encode_game_phase(phase)
+    return suffix
 
 
 def get_games(
@@ -234,12 +369,18 @@ def get_games(
 
         if "game_phase" not in processed_games.columns:
             processed_games["game_phase"] = encode_game_phase("UNKNOWN")
-
         else:
             processed_games["game_phase"] = (
-                processed_games["game_phase"]
+                pd.to_numeric(
+                    processed_games["game_phase"],
+                    errors="coerce",
+                )
                 .fillna(encode_game_phase("UNKNOWN"))
+                .astype(int)
             )
+
+        if "phase_detail" not in processed_games.columns:
+            processed_games["phase_detail"] = None
 
     # ---------------------------------
     # FETCH MISSING GAMES FROM API
@@ -349,6 +490,19 @@ def get_games(
 
             if df is not None and not df.empty:
 
+                print("\n========== SOCCER DEBUG ==========")
+                print("LEAGUE:", league)
+                print("AVAILABLE COLUMNS:")
+                print(df.columns.tolist())
+
+                print("\nGAME STATUS DATA:")
+                print(
+                    df.filter(regex="status|period|quarter|clock|minute")
+                    .head(5)
+                    .to_string()
+                )
+                print("==================================\n")
+
                 df = df.rename(columns={
                     "event_id" : "game_id",
                     "home_team": "home_name",
@@ -446,13 +600,19 @@ def get_games(
         # NORMALIZE GAME STATUS AND PHASE
         # ---------------------------------
 
-        fetched_games["status"] = fetched_games.apply(
-            lambda row: get_game_status(row, league),
+        phase_data = fetched_games.apply(
+            lambda row: get_game_phase(row, league),
             axis=1,
+            result_type="expand",
         )
 
-        fetched_games["game_phase"] = fetched_games.apply(
-            get_game_phase,
+        phase_data.columns = ["game_phase", "phase_detail"]
+
+        fetched_games["game_phase"] = phase_data["game_phase"]
+        fetched_games["phase_detail"] = phase_data["phase_detail"]
+
+        fetched_games["status"] = fetched_games.apply(
+            lambda row: get_game_status(row, league),
             axis=1,
         )
 

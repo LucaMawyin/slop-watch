@@ -29,16 +29,9 @@ def persist_completed_game(
     home_score,
     away_score,
     game_phase=None,
+    phase_detail=None,
     slot="primary",
 ):
-    """
-    Update one completed game's raw record and rebuild the
-    corresponding processed CSV.
-
-    The caller MUST already hold the dataset writer lock.
-    This function does not acquire or release dataset locks.
-    It does not access Redis or update cache versions.
-    """
 
     if league not in SPORT_CONFIG:
         raise ValueError(f"Unknown league: {league}")
@@ -117,7 +110,7 @@ def persist_completed_game(
 
         raw.loc[matches, "status"] = encode_game_status("FINAL")
 
-        # Update provider-specific completion fields too.
+        # Update provider specific completion fields
         if league == "pwhl":
             raw["game_status"] = raw.get(
                 "game_status",
@@ -150,6 +143,12 @@ def persist_completed_game(
                 raw["game_phase"] = -1
 
             raw.loc[matches, "game_phase"] = game_phase
+
+        if phase_detail is not None:
+            if "phase_detail" not in raw.columns:
+                raw["phase_detail"] = None
+
+            raw.loc[matches, "phase_detail"] = phase_detail
 
         # ---------------------------------
         # WRITE TEMPORARY RAW CSV
@@ -250,6 +249,20 @@ def persist_completed_game(
                 if float(away_score).is_integer()
                 else float(away_score),
 
+            "game_phase": (
+                int(completed["game_phase"])
+                if "game_phase" in completed.index
+                and pd.notna(completed["game_phase"])
+                else None
+            ),
+
+            "phase_detail": (
+                completed["phase_detail"]
+                if "phase_detail" in completed.index
+                and pd.notna(completed["phase_detail"])
+                else None
+            ),
+
             "actual_slop": optional_float("actual_slop"),
             "actual_watchability": optional_float(
                 "actual_watchability"
@@ -265,6 +278,268 @@ def persist_completed_game(
     except Exception:
 
         # Restore the original files if either replacement failed.
+        if processed_replaced and processed_backup.exists():
+            os.replace(processed_backup, processed_path)
+
+        if raw_replaced and raw_backup.exists():
+            os.replace(raw_backup, raw_path)
+
+        raise
+
+    finally:
+        for path in (
+            raw_temp,
+            processed_temp,
+            raw_backup,
+            processed_backup,
+        ):
+            if path.exists():
+                path.unlink()
+
+def persist_completed_games_batch(
+    league,
+    games,
+    slot="primary",
+):
+
+    if league not in SPORT_CONFIG:
+        raise ValueError(f"Unknown league: {league}")
+
+    if not games:
+        return {}
+
+    raw_path, processed_path = get_dataset_paths(
+        league,
+        slot,
+    )
+
+    if not raw_path.exists():
+        raise FileNotFoundError(raw_path)
+
+    if not processed_path.exists():
+        raise FileNotFoundError(processed_path)
+
+    token = uuid.uuid4().hex
+
+    raw_temp = raw_path.with_name(
+        f"{raw_path.stem}_{token}.tmp{raw_path.suffix}"
+    )
+
+    processed_temp = processed_path.with_name(
+        f"{processed_path.stem}_{token}.tmp{processed_path.suffix}"
+    )
+
+    raw_backup = raw_path.with_name(
+        f"{raw_path.stem}_{token}.bak{raw_path.suffix}"
+    )
+
+    processed_backup = processed_path.with_name(
+        f"{processed_path.stem}_{token}.bak{processed_path.suffix}"
+    )
+
+    raw_replaced = False
+    processed_replaced = False
+
+    try:
+        raw = pd.read_csv(
+            raw_path,
+            dtype={"game_id": str},
+        )
+
+        if "game_id" not in raw.columns:
+            raise RuntimeError("Raw dataset has no game_id column")
+
+        raw_ids = raw["game_id"].apply(normalize_game_id)
+
+        # Normalize incoming IDs and reject duplicates.
+        normalized_games = {}
+
+        for game in games:
+            game_id = normalize_game_id(game["game_id"])
+
+            if not game_id:
+                raise ValueError("Invalid game ID")
+
+            if game_id in normalized_games:
+                raise ValueError(
+                    f"Duplicate recovery entry for game {game_id}"
+                )
+
+            if (
+                game.get("home_score") is None
+                or game.get("away_score") is None
+            ):
+                raise ValueError(
+                    f"Missing scores for game {game_id}"
+                )
+
+            normalized_games[game_id] = game
+
+        # ---------------------------------
+        # UPDATE RAW DATA
+        # ---------------------------------
+
+        raw["status"] = raw.get(
+            "status",
+            pd.Series(-1, index=raw.index),
+        )
+
+        for game_id, game in normalized_games.items():
+
+            matches = raw_ids == game_id
+
+            if not matches.any():
+                raise ValueError(
+                    f"Game {game_id} not found in {league} raw dataset"
+                )
+
+            raw.loc[matches, "home_score"] = pd.to_numeric(
+                game["home_score"],
+                errors="raise",
+            )
+
+            raw.loc[matches, "away_score"] = pd.to_numeric(
+                game["away_score"],
+                errors="raise",
+            )
+
+            raw.loc[matches, "status"] = encode_game_status("FINAL")
+
+            if game.get("game_phase") is not None:
+                if "game_phase" not in raw.columns:
+                    raw["game_phase"] = -1
+
+                raw.loc[matches, "game_phase"] = game["game_phase"]
+
+            if game.get("phase_detail") is not None:
+                if "phase_detail" not in raw.columns:
+                    raw["phase_detail"] = None
+
+                raw.loc[matches, "phase_detail"] = game["phase_detail"]
+
+            if league == "pwhl":
+                raw["game_status"] = raw.get(
+                    "game_status",
+                    pd.Series("", index=raw.index),
+                )
+                raw.loc[matches, "game_status"] = "FINAL"
+
+            elif league == "mlb":
+                raw["status_type_completed"] = raw.get(
+                    "status_type_completed",
+                    pd.Series(False, index=raw.index),
+                )
+
+                raw["status_type_description"] = raw.get(
+                    "status_type_description",
+                    pd.Series("", index=raw.index),
+                )
+
+                raw.loc[matches, "status_type_completed"] = True
+                raw.loc[matches, "status_type_description"] = "Final"
+
+            elif "league" not in SPORT_CONFIG[league]:
+                raw["status_type_name"] = raw.get(
+                    "status_type_name",
+                    pd.Series("", index=raw.index),
+                )
+
+                raw.loc[matches, "status_type_name"] = "STATUS_FINAL"
+
+        # ---------------------------------
+        # WRITE TEMPORARY RAW CSV
+        # ---------------------------------
+
+        raw.to_csv(raw_temp, index=False)
+
+        if not raw_temp.exists() or raw_temp.stat().st_size == 0:
+            raise RuntimeError("Temporary raw CSV is empty")
+
+        # ---------------------------------
+        # REBUILD PROCESSED CSV ONCE
+        # ---------------------------------
+
+        process_league(
+            league,
+            raw_path=raw_temp,
+            output_path=processed_temp,
+        )
+
+        if (
+            not processed_temp.exists()
+            or processed_temp.stat().st_size == 0
+        ):
+            raise RuntimeError("Temporary processed CSV is empty")
+
+        rebuilt = pd.read_csv(
+            processed_temp,
+            dtype={"game_id": str},
+        )
+
+        if rebuilt.empty or "game_id" not in rebuilt.columns:
+            raise RuntimeError("Invalid rebuilt processed CSV")
+
+        rebuilt_ids = rebuilt["game_id"].apply(normalize_game_id)
+
+        # Validate every recovered game.
+        for game_id in normalized_games:
+
+            completed = rebuilt[
+                rebuilt_ids == game_id
+            ]
+
+            if completed.empty:
+                raise RuntimeError(
+                    f"Game {game_id} missing after processing"
+                )
+
+            completed = completed.iloc[-1]
+
+            if (
+                pd.isna(completed["home_score"])
+                or pd.isna(completed["away_score"])
+            ):
+                raise RuntimeError(
+                    f"Game {game_id} has missing scores after processing"
+                )
+
+        # ---------------------------------
+        # BACK UP ORIGINAL FILES
+        # ---------------------------------
+
+        shutil.copy2(raw_path, raw_backup)
+        shutil.copy2(processed_path, processed_backup)
+
+        # ---------------------------------
+        # REPLACE BOTH FILES
+        # ---------------------------------
+
+        os.replace(raw_temp, raw_path)
+        raw_replaced = True
+
+        os.replace(processed_temp, processed_path)
+        processed_replaced = True
+
+        return {
+            game_id: {
+                "home_score": (
+                    int(game["home_score"])
+                    if float(game["home_score"]).is_integer()
+                    else float(game["home_score"])
+                ),
+                "away_score": (
+                    int(game["away_score"])
+                    if float(game["away_score"]).is_integer()
+                    else float(game["away_score"])
+                ),
+                "game_phase": game.get("game_phase"),
+                "phase_detail": game.get("phase_detail"),
+            }
+            for game_id, game in normalized_games.items()
+        }
+
+    except Exception:
+
         if processed_replaced and processed_backup.exists():
             os.replace(processed_backup, processed_path)
 

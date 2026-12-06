@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import uuid
 import warnings
+import pandas as pd
 
 from services.slop import get_slop
 from config.sports import SPORT_CONFIG
@@ -43,6 +44,9 @@ def process_league(league, raw_path=None, output_path=None):
     required_columns = [
         "game_id",
         "season_type",
+        "status",
+        "game_phase",
+        "phase_detail",
     ]
 
     missing_columns = [
@@ -55,6 +59,20 @@ def process_league(league, raw_path=None, output_path=None):
             f"{league.upper()}: processed data missing columns: "
             f"{missing_columns}"
         )
+
+    # ---------------------------------
+    # VALIDATE GAME PHASE
+    # ---------------------------------
+
+    games["game_phase"] = pd.to_numeric(
+        games["game_phase"],
+        errors="coerce",
+    ).fillna(-1).astype(int)
+
+    games["phase_detail"] = (
+        games["phase_detail"]
+        .replace("", None)
+    )
 
     # Remove duplicate games
     games["game_id"] = (

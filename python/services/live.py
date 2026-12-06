@@ -21,6 +21,7 @@ def get_cached_schedule(
     league,
     schedule_id,
     fetch_function,
+    force_refresh=False,
 ):
     key = make_cache_key(
         "live-schedule",
@@ -31,10 +32,11 @@ def get_cached_schedule(
         },
     )
 
-    cached = get_cached(key)
+    if not force_refresh:
+        cached = get_cached(key)
 
-    if cached is not None:
-        return pd.DataFrame(cached)
+        if cached is not None:
+            return pd.DataFrame(cached)
 
     games = fetch_function()
 
@@ -44,8 +46,6 @@ def get_cached_schedule(
     if not isinstance(games, pd.DataFrame):
         games = pd.DataFrame(games)
 
-    # Cache even valid empty schedules to avoid repeatedly
-    # requesting dates with no games.
     set_cached(
         key,
         games.to_dict(orient="records"),
@@ -53,6 +53,7 @@ def get_cached_schedule(
     )
 
     return games
+
 
 def get_last_team_games(
     processed,
@@ -423,7 +424,9 @@ def get_live_score(
     league,
     game_id,
     game_date,
+    force_refresh=False,
 ):
+    
     config = SPORT_CONFIG[league]
     schedule_function = config["schedule_function"]
 
@@ -442,6 +445,7 @@ def get_live_score(
                 season=game_date.year,
                 return_as_pandas=True,
             ),
+            force_refresh=force_refresh,
         )
 
     # ---------------------------------
@@ -470,6 +474,7 @@ def get_live_score(
                     return_as_pandas=True,
                     limit=500,
                 ),
+                force_refresh=force_refresh,
             )
 
             if result is not None and not result.empty:
@@ -513,6 +518,7 @@ def get_live_score(
                     return_as_pandas=True,
                     limit=500,
                 ),
+                force_refresh=force_refresh,
             )
 
             if result is not None and not result.empty:
@@ -533,6 +539,7 @@ def get_live_score(
             "away_score": None,
             "status": None,
             "game_phase": None,
+            "phase_detail": None,
         }
 
     games["game_id"] = (
@@ -551,12 +558,17 @@ def get_live_score(
             "away_score": None,
             "status": None,
             "game_phase": None,
+            "phase_detail": None,
         }
 
     game = game.iloc[0]
 
     status = get_game_status(game, league)
-    game_phase = get_game_phase(game)
+
+    game_phase, phase_detail = get_game_phase(
+        game,
+        league,
+    )
 
     home_score = game.get("home_score")
     away_score = game.get("away_score")
@@ -576,4 +588,5 @@ def get_live_score(
         "away_score": away_score,
         "status": status,
         "game_phase": game_phase,
+        "phase_detail": phase_detail,
     }

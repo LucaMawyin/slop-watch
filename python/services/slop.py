@@ -578,6 +578,9 @@ def get_slop(league="nba", raw_path=None):
     if "game_phase" not in games.columns:
         games["game_phase"] = GAME_PHASES["UNKNOWN"]
 
+    if "phase_detail" not in games.columns:
+        games["phase_detail"] = None
+
     games["game_phase"] = pd.to_numeric(
         games["game_phase"],
         errors="coerce"

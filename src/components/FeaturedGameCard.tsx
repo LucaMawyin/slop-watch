@@ -12,7 +12,7 @@ import AddToCalendar from "@/components/AddToCalendar";
 import { useRouter } from "next/navigation";
 import TeamLogo from "./TeamLogo";
 import { getLocalDate } from "@/lib/getLocalDate";
-import { getStatusBadgeLabel } from "@/lib/getStatusBadgeLabel";
+import { getStatusBadge } from "@/lib/getStatusBadgeLabel";
 
 interface FeaturedGameCardProps {
     game: Game;
@@ -66,14 +66,7 @@ export default function FeaturedGameCard({
 
     const showScores = isLive || isFinal;
 
-    const statusBadgeLabel = getStatusBadgeLabel(
-        isFinal
-            ? GAME_STATUSES.FINAL
-            : isLive
-                ? GAME_STATUSES.LIVE
-                : game.status,
-        game.game_phase
-    );
+    const statusBadge = getStatusBadge(game, now);
 
     const gameUrl = `/${game.league}/preview/${game.game_id}?date=${getLocalDate(game.date)}`;
 
@@ -118,44 +111,8 @@ export default function FeaturedGameCard({
                     })}
                 </div>
 
-                {statusBadgeLabel ? (
-                    <Badge
-                        title={statusBadgeLabel}
-                        x={2}
-                        y={0.5}
-                        className="rounded-md"
-                        bgColour={
-                            isLive
-                                ? "bg-green-950"
-                                : isFinal
-                                    ? "bg-sky-950"
-                                    : "bg-zinc-800"
-                        }
-                        textColour={
-                            isLive
-                                ? "text-green-400"
-                                : isFinal
-                                    ? "text-sky-400"
-                                    : "text-zinc-300"
-                        }
-                        borderColour={
-                            isLive
-                                ? "border-green-800"
-                                : isFinal
-                                    ? "border-sky-800"
-                                    : "border-zinc-700"
-                        }
-                    >
-                        {isLive && (
-                            <span className="
-                                h-1.5
-                                w-1.5
-                                animate-pulse
-                                rounded-full
-                                bg-green-400
-                            " />
-                        )}
-                    </Badge>
+                {statusBadge ? (
+                    statusBadge
                 ) : badge && (
                     <Badge
                         title={badge.title}

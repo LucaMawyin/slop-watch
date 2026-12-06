@@ -7,6 +7,7 @@ import TeamSkeleton from "@/components/TeamSkeleton";
 import { getGameBadge } from "@/lib/getGameBadge";
 import { getHeatColour } from "@/lib/getHeatColour";
 import { getLocalDate } from "@/lib/getLocalDate";
+import { getStatusBadge } from "@/lib/getStatusBadgeLabel";
 import { leagues } from "@/lib/leagues";
 import { slugify, unslugify } from "@/lib/slugify";
 import { Game, GAME_PHASES, GAME_STATUSES, Team } from "@/lib/types";
@@ -373,6 +374,7 @@ export default function TeamPage({ params }: Props) {
                                     away_score: updatedGame.away_score ?? currentGame.away_score,
                                     status: updatedGame.status ?? currentGame.status,
                                     game_phase: updatedGame.game_phase ?? currentGame.game_phase,
+                                    phase_detail: updatedGame.phase_detail ?? currentGame.phase_detail,
                                     actual_slop: updatedGame.actual_slop ?? currentGame.actual_slop,
                                     actual_watchability:
                                         updatedGame.actual_watchability ?? currentGame.actual_watchability,
@@ -553,6 +555,17 @@ export default function TeamPage({ params }: Props) {
 
                                 <div className="rounded-xl border border-zinc-800 bg-zinc-900">
                                     {liveGames.map((game, index) => {
+                                        
+                                        const className = `
+                                            my-4 
+                                            flex 
+                                            items-center 
+                                            justify-center
+                                            bg-transparent
+                                            border-none
+                                            text-sm!
+                                        `;
+                                        const statusBadge = getStatusBadge(game, now, className);
 
                                         return (
                                             <Link
@@ -648,27 +661,9 @@ export default function TeamPage({ params }: Props) {
                                                     sm:absolute 
                                                     sm:left-1/2 
                                                     sm:-translate-x-1/2
+                                                    space-y-2
                                                 ">
-                                                    <div className="
-                                                        mb-4 
-                                                        flex 
-                                                        items-center 
-                                                        justify-center
-                                                        gap-2
-                                                    ">
-                                                        <span className="
-                                                            inline-block
-                                                            h-1.5
-                                                            w-1.5
-                                                            animate-pulse
-                                                            rounded-full
-                                                            bg-green-400
-                                                        " />
-
-                                                        <p className="text-md font-semibold text-green-400!">
-                                                            LIVE
-                                                        </p>
-                                                    </div>
+                                                    {statusBadge}
 
                                                     <p className="text-4xl font-bold text-white!">
                                                         {game.home_score} - {game.away_score}

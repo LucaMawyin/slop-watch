@@ -61,7 +61,11 @@ from services.dataset import (
     end_dataset_write,
 )
 
-from services.live_persistence import persist_completed_game
+from services.live_persistence import (
+    persist_completed_game,
+    persist_completed_games_batch,
+    normalize_game_id,
+)
 
 LIVE_SCORE_CACHE_SECONDS = 30
 LIVE_SCORE_SEMAPHORE = asyncio.Semaphore(4)
@@ -472,6 +476,316 @@ async def dataset_reader_middleware(request: Request, call_next):
                 release_dataset_reader,
                 slot,
             )
+
+
+@router.post("/api/recover/completed-games")
+async def recover_completed_games(request: Request):
+
+    # ---------------------------------
+    # AUTHENTICATION
+    # ---------------------------------
+
+    supplied_secret = request.headers.get("X-Update-Secret")
+    expected_secret = os.getenv("UPDATE_KEY")
+
+    if not expected_secret or supplied_secret != expected_secret:
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized",
+        )
+
+    slot = request.state.dataset_slot
+
+    # ---------------------------------
+    # SCAN LIVE GAMES
+    # ---------------------------------
+
+    candidates = []
+    scan_errors = []
+
+    for league in SPORT_CONFIG:
+
+        try:
+            raw_path, _ = get_dataset_paths(league, slot)
+
+            raw = pd.read_csv(
+                raw_path,
+                dtype={"game_id": str},
+            )
+
+            if not {"game_id", "date", "status"}.issubset(raw.columns):
+                continue
+
+            raw["normalized_game_id"] = (
+                raw["game_id"].apply(normalize_game_id)
+            )
+
+            raw["numeric_status"] = pd.to_numeric(
+                raw["status"],
+                errors="coerce",
+            )
+
+            live = raw[
+                (raw["numeric_status"] == encode_game_status("LIVE"))
+                & (raw["normalized_game_id"] != "")
+            ].copy()
+
+            # One provider lookup per game.
+            live = live.drop_duplicates(
+                subset=["normalized_game_id"],
+                keep="last",
+            )
+
+            for _, game in live.iterrows():
+
+                if pd.isna(game["date"]):
+                    continue
+
+                candidates.append({
+                    "league": league,
+                    "game_id": game["normalized_game_id"],
+                    "date": game["date"],
+                })
+
+        except Exception as exc:
+            scan_errors.append({
+                "league": league,
+                "error": str(exc),
+            })
+
+    # ---------------------------------
+    # CHECK PROVIDER STATUS
+    # ---------------------------------
+
+    async def check_game(candidate):
+
+        league = candidate["league"]
+        game_id = candidate["game_id"]
+        game_date = candidate["date"]
+
+        try:
+            async with LIVE_SCORE_SEMAPHORE:
+
+                score = await run_in_threadpool(
+                    get_live_score,
+                    league,
+                    game_id,
+                    game_date,
+                    True,  # force_refresh
+                )
+
+            status = score.get("status")
+
+            if not is_final_game_status(status):
+                return {
+                    "result": "not_final",
+                    "league": league,
+                    "game_id": game_id,
+                }
+
+            home_score = score.get("home_score")
+            away_score = score.get("away_score")
+
+            if home_score is None or away_score is None:
+                return {
+                    "result": "missing_scores",
+                    "league": league,
+                    "game_id": game_id,
+                }
+
+            return {
+                "result": "completed",
+                "league": league,
+                "game_id": game_id,
+                "home_score": home_score,
+                "away_score": away_score,
+                "game_phase": score.get("game_phase"),
+                "phase_detail": score.get("phase_detail"),
+            }
+        
+        except Exception as exc:
+            return {
+                "result": "error",
+                "league": league,
+                "game_id": game_id,
+                "error": str(exc),
+            }
+
+    checked = await asyncio.gather(
+        *(check_game(candidate) for candidate in candidates)
+    )
+
+    recovered_by_league = {}
+
+    provider_failures = []
+    not_final = []
+    missing_scores = []
+
+    for result in checked:
+
+        if result["result"] == "completed":
+
+            league = result["league"]
+
+            recovered_by_league.setdefault(
+                league,
+                [],
+            ).append(result)
+
+        elif result["result"] == "error":
+            provider_failures.append(result)
+
+        elif result["result"] == "missing_scores":
+            missing_scores.append(result)
+
+        else:
+            not_final.append(result)
+
+    # ---------------------------------
+    # NOTHING TO RECOVER
+    # ---------------------------------
+
+    if not recovered_by_league:
+
+        return {
+            "success": True,
+            "slot": slot,
+            "leagues_scanned": len(SPORT_CONFIG),
+            "live_games_found": len(candidates),
+            "games_checked": len(checked),
+            "games_recovered": 0,
+            "datasets_rebuilt": 0,
+            "not_final": len(not_final),
+            "missing_scores": len(missing_scores),
+            "provider_failures": provider_failures,
+            "scan_errors": scan_errors,
+        }
+
+    # ---------------------------------
+    # UPGRADE READER TO WRITER
+    # ---------------------------------
+
+    # upgrade_dataset_reader releases this request's reader lease
+    # even if the upgrade times out.
+    request.state.dataset_reader_released = True
+
+    try:
+        await run_in_threadpool(
+            upgrade_dataset_reader,
+            slot,
+        )
+
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Could not acquire dataset writer lock: {exc}",
+        )
+
+    writer_acquired = True
+
+    persistence_failures = []
+    recovered_count = 0
+    rebuilt_leagues = []
+
+    try:
+
+        # ---------------------------------
+        # PERSIST EACH AFFECTED LEAGUE ONCE
+        # ---------------------------------
+
+        for league, games in recovered_by_league.items():
+
+            try:
+                # Re-read under the writer lock.
+                # Another request may have updated these games
+                # while provider checks were running.
+
+                raw_path, _ = get_dataset_paths(league, slot)
+
+                current_raw = pd.read_csv(
+                    raw_path,
+                    dtype={"game_id": str},
+                )
+
+                current_raw["normalized_game_id"] = (
+                    current_raw["game_id"].apply(normalize_game_id)
+                )
+
+                current_raw["numeric_status"] = pd.to_numeric(
+                    current_raw["status"],
+                    errors="coerce",
+                )
+
+                current_live_ids = set(
+                    current_raw.loc[
+                        current_raw["numeric_status"]
+                        == encode_game_status("LIVE"),
+                        "normalized_game_id",
+                    ]
+                )
+
+                # Only persist games still marked LIVE.
+                games_to_persist = [
+                    {
+                        "game_id": game["game_id"],
+                        "home_score": game["home_score"],
+                        "away_score": game["away_score"],
+                        "game_phase": game["game_phase"],
+                        "phase_detail": game["phase_detail"],
+                    }
+                    for game in games
+                    if game["game_id"] in current_live_ids
+                ]
+
+                if not games_to_persist:
+                    continue
+
+                persist_completed_games_batch(
+                    league=league,
+                    games=games_to_persist,
+                    slot=slot,
+                )
+
+                recovered_count += len(games_to_persist)
+                rebuilt_leagues.append(league)
+
+            except Exception as exc:
+
+                persistence_failures.append({
+                    "league": league,
+                    "error": str(exc),
+                })
+
+    finally:
+
+        if writer_acquired:
+            await run_in_threadpool(
+                end_dataset_write,
+                slot,
+            )
+
+    # ---------------------------------
+    # REPORT
+    # ---------------------------------
+
+    return {
+        "success": (
+            len(persistence_failures) == 0
+            and len(scan_errors) == 0
+        ),
+        "slot": slot,
+        "leagues_scanned": len(SPORT_CONFIG),
+        "live_games_found": len(candidates),
+        "games_checked": len(checked),
+        "games_recovered": recovered_count,
+        "datasets_rebuilt": len(rebuilt_leagues),
+        "rebuilt_leagues": rebuilt_leagues,
+        "not_final": len(not_final),
+        "missing_scores": len(missing_scores),
+        "provider_failures": provider_failures,
+        "persistence_failures": persistence_failures,
+        "scan_errors": scan_errors,
+    }
 
 
 
@@ -1391,65 +1705,72 @@ def update_model_route(request: Request):
     if not expected_secret or provided_secret != expected_secret:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
-    model_versions = None
-
     try:
         with lock:
             print("UPDATE MODEL: Starting", flush=True)
 
-            # Train all candidate models
-            model_versions = update_all_models()
-
-            if not model_versions:
-                raise RuntimeError("No candidate models were generated")
-
-            # Create a new cache generation
-            candidate_version = generate_data_version()
-
             active_version = get_data_version()
-            active_slot = get_dataset_slot(active_version)
+            source_slot = get_dataset_slot(active_version)
 
-            set_dataset_slot(
-                candidate_version,
-                active_slot,
+            target_slot = (
+                "candidate"
+                if source_slot == "primary"
+                else "primary"
             )
 
-            # Associate this cache generation with its model generations
+            # Build new dataset
+            begin_dataset_write(target_slot)
+
+            try:
+                print("UPDATE MODEL: Updating data", flush=True)
+
+                changes = update_all_data(
+                    source_slot=source_slot,
+                    target_slot=target_slot,
+                )
+
+            finally:
+                end_dataset_write(target_slot)
+
+            candidate_version = generate_data_version()
+
+            set_dataset_slot(candidate_version, target_slot)
+
+            # Train models using the newly built dataset
+            print("UPDATE MODEL: Training models", flush=True)
+
+            model_versions = update_all_models(
+                slot=target_slot,
+            )
+
+            if not model_versions:
+                raise RuntimeError("Model training produced no model versions")
+
             set_model_versions(
                 candidate_version,
                 model_versions,
             )
 
-            print(
-                f"UPDATE MODEL: Candidate version {candidate_version}",
-                flush=True,
-            )
-
-            # Warm using candidate models
-            print("UPDATE MODEL: Starting candidate cache warm", flush=True)
+            # Warm cache using candidate dataset and models
+            print("UPDATE MODEL: Warming candidate cache", flush=True)
 
             warm_success = warm_cache(candidate_version)
 
             if not warm_success:
-                discard_model_candidates(model_versions)
-
                 return JSONResponse(
                     status_code=500,
                     content={
                         "success": False,
                         "message": (
-                            "Model cache warming failed. "
-                            "Candidate models discarded; previous version remains active."
+                            "Data and models updated, but cache warming failed. "
+                            "Previous version remains active."
                         ),
                         "candidate_version": candidate_version,
                         "active_version": get_data_version(),
                     },
                 )
 
-            # Promote candidates only after successful warming
-            promote_all_models(model_versions)
-
-            # Activate only after promotion
+            # Activate after everything succeeds
             set_data_version(candidate_version)
 
             print(
@@ -1459,22 +1780,24 @@ def update_model_route(request: Request):
 
             return {
                 "success": True,
-                "message": "Models updated, cache warmed, and new version activated.",
+                "message": (
+                    "Data updated, models trained, cache warmed, "
+                    "and new version activated."
+                ),
                 "version": candidate_version,
-                "model_versions": model_versions,
             }
 
     except Exception as e:
-        print(f"Model update failed: {e}", flush=True)
+        traceback.print_exc()
 
         return JSONResponse(
             status_code=500,
             content={
                 "success": False,
                 "error": str(e),
-                "active_version": get_data_version(),
             },
         )
+
     
 def apply_cached_live_score(game: dict, cached_score: dict | None):
     if cached_score is None:
@@ -1485,6 +1808,7 @@ def apply_cached_live_score(game: dict, cached_score: dict | None):
         "away_score",
         "status",
         "game_phase",
+        "phase_detail",
         "actual_slop",
         "actual_watchability",
         "watchability_percentile",
@@ -2671,6 +2995,7 @@ async def game_score(game_id: str, request: Request):
                 "slop_percentile": cached_score.get("slop_percentile"),
                 "status": cached_score.get("status"),
                 "game_phase": cached_score.get("game_phase"),
+                "phase_detail": cached_score.get("phase_detail"),
             })
 
     print(f"SCORE {game_id}: starting CSV read", flush=True)
@@ -2687,16 +3012,13 @@ async def game_score(game_id: str, request: Request):
     processed = await run_in_threadpool(
         pd.read_csv,
         processed_path,
-        usecols=[
-            "game_id",
-            "actual_slop",
-            "actual_watchability",
-            "watchability_percentile",
-            "slop_percentile",
-            "home_score",
-            "away_score",
-        ],
     )
+
+    if "game_phase" not in processed.columns:
+        processed["game_phase"] = -1
+
+    if "phase_detail" not in processed.columns:
+        processed["phase_detail"] = None
 
     print(
         f"SCORE {game_id}: CSV read took "
@@ -2758,8 +3080,21 @@ async def game_score(game_id: str, request: Request):
             )
 
             game_phase = (
-                cached_score.get("game_phase")
-                if cached_score is not None else None
+                int(completed_game["game_phase"])
+                if pd.notna(completed_game["game_phase"])
+                else (
+                    cached_score.get("game_phase")
+                    if cached_score is not None else None
+                )
+            )
+
+            phase_detail = (
+                completed_game["phase_detail"]
+                if pd.notna(completed_game["phase_detail"])
+                else (
+                    cached_score.get("phase_detail")
+                    if cached_score is not None else None
+                )
             )
 
             print(
@@ -2799,6 +3134,7 @@ async def game_score(game_id: str, request: Request):
                         cached_game["slop_percentile"] = slop_percentile
                         cached_game["status"] = status
                         cached_game["game_phase"] = game_phase
+                        cached_game["phase_detail"] = phase_detail
 
                         set_cached(
                             date_cache_key,
@@ -2839,6 +3175,7 @@ async def game_score(game_id: str, request: Request):
                 cached_game["slop_percentile"] = slop_percentile
                 cached_game["status"] = status
                 cached_game["game_phase"] = game_phase
+                cached_game["phase_detail"] = phase_detail
 
                 set_cached(
                     game_cache_key,
@@ -2859,6 +3196,7 @@ async def game_score(game_id: str, request: Request):
                     "away_score": away_score,
                     "status": status,
                     "game_phase": game_phase,
+                    "phase_detail": phase_detail,
                     "actual_slop": actual_slop,
                     "actual_watchability": actual_watchability,
                     "watchability_percentile": watchability_percentile,
@@ -2873,6 +3211,7 @@ async def game_score(game_id: str, request: Request):
                 "away_score": away_score,
                 "status": status,
                 "game_phase": game_phase,
+                "phase_detail": phase_detail,
                 "actual_slop": actual_slop,
                 "actual_watchability": actual_watchability,
                 "watchability_percentile": watchability_percentile,
@@ -2897,6 +3236,11 @@ async def game_score(game_id: str, request: Request):
     )
     cached_game_phase = (
         cached_score.get("game_phase")
+        if cached_score is not None else None
+    )
+
+    cached_phase_detail = (
+        cached_score.get("phase_detail")
         if cached_score is not None else None
     )
 
@@ -2927,6 +3271,9 @@ async def game_score(game_id: str, request: Request):
 
                 if cached_game_phase is None:
                     cached_game_phase = cached_game.get("game_phase")
+
+                if cached_phase_detail is None:
+                    cached_phase_detail = cached_game.get("phase_detail")
 
                 break
 
@@ -2982,6 +3329,12 @@ async def game_score(game_id: str, request: Request):
         else cached_game_phase
     )
 
+    phase_detail = (
+        score.get("phase_detail")
+        if score.get("phase_detail") is not None
+        else cached_phase_detail
+    )
+
     # ---------------------------------
     # PERSIST NEWLY COMPLETED GAME
     # ---------------------------------
@@ -3033,6 +3386,7 @@ async def game_score(game_id: str, request: Request):
                 home_score=home_score,
                 away_score=away_score,
                 game_phase=game_phase,
+                phase_detail=phase_detail,
                 slot=slot,
             )
 
@@ -3062,14 +3416,14 @@ async def game_score(game_id: str, request: Request):
             flush=True,
         )
 
-        # IMPORTANT:
-        # Return immediately. Do not execute any Redis writes below.
+        # Return immediately & do not execute any redis writes
         return cached_response({
             "game_id": int(game_id),
             "home_score": result["home_score"],
             "away_score": result["away_score"],
             "status": encode_game_status("FINAL"),
             "game_phase": game_phase,
+            "phase_detail": phase_detail,
             "actual_slop": result["actual_slop"],
             "actual_watchability": result["actual_watchability"],
             "watchability_percentile": result["watchability_percentile"],
@@ -3087,6 +3441,7 @@ async def game_score(game_id: str, request: Request):
             "away_score",
             "status",
             "game_phase",
+            "phase_detail",
         )
     ):
         set_cached(
@@ -3097,6 +3452,7 @@ async def game_score(game_id: str, request: Request):
                 "away_score": away_score,
                 "status": status,
                 "game_phase": game_phase,
+                "phase_detail": phase_detail,
                 "actual_slop": (
                     cached_score.get("actual_slop")
                     if cached_score is not None else None
@@ -3129,6 +3485,7 @@ async def game_score(game_id: str, request: Request):
                 cached_game["away_score"] = away_score
                 cached_game["status"] = status
                 cached_game["game_phase"] = game_phase
+                cached_game["phase_detail"] = phase_detail
 
                 set_cached(date_cache_key, cached_games)
                 break
@@ -3154,6 +3511,7 @@ async def game_score(game_id: str, request: Request):
         cached_game_detail["away_score"] = away_score
         cached_game_detail["status"] = status
         cached_game_detail["game_phase"] = game_phase
+        cached_game_detail["phase_detail"] = phase_detail
 
         set_cached(game_cache_key, cached_game_detail)
 
@@ -3170,6 +3528,7 @@ async def game_score(game_id: str, request: Request):
         "away_score": away_score,
         "status": status,
         "game_phase": game_phase,
+        "phase_detail": phase_detail,
         "actual_slop": None,
         "actual_watchability": None,
         "watchability_percentile": None,

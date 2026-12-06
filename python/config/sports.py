@@ -91,11 +91,9 @@ def encode_game_status(status):
 
     status = str(status).strip().upper()
 
-    # Exact matches
     if status in GAME_STATUSES:
         return GAME_STATUSES[status]
 
-    # Provider-specific descriptions, including PWHL
     if status.startswith("FINAL"):
         return GAME_STATUSES["FINAL"]
 
@@ -123,24 +121,22 @@ def encode_game_phase(phase):
 
     phase = str(phase).strip().upper()
 
-    # Exact matches
     if phase in GAME_PHASES:
         return GAME_PHASES[phase]
-
-    # Overtime descriptions, including "Final 1st OT"
-    if "OVERTIME" in phase or " OT" in phase or phase.endswith("OT"):
-        return GAME_PHASES["OVERTIME"]
 
     if "SHOOTOUT" in phase:
         return GAME_PHASES["SHOOTOUT"]
 
-    if "PENALTIES" in phase or "PENALTY" in phase:
+    if "PENALT" in phase:
         return GAME_PHASES["PENALTIES"]
 
     if "EXTRA TIME" in phase:
         return GAME_PHASES["EXTRA_TIME"]
 
-    if "HALFTIME" in phase:
+    if "OVERTIME" in phase or " OT" in phase or phase.endswith("OT"):
+        return GAME_PHASES["OVERTIME"]
+
+    if "HALFTIME" in phase or "HALF TIME" in phase:
         return GAME_PHASES["HALFTIME"]
 
     if "INTERMISSION" in phase:
@@ -150,6 +146,7 @@ def encode_game_phase(phase):
         return GAME_PHASES["REGULATION"]
 
     return GAME_PHASES["UNKNOWN"]
+
 
 GAME_FEATURES = [
     # Game information
@@ -169,7 +166,8 @@ GAME_FEATURES = [
     "season_type",
     "season",
     "status",
-    "game_phase",
+    "phase",
+    "phase_detail",
 
     # Score
     "home_score",

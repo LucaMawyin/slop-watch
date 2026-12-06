@@ -57,6 +57,7 @@ export type Game = {
     // Status
     status: GameStatus;
     game_phase: GamePhase;
+    phase_detail: string | null;
 
     // Score
     home_score: number | null;
@@ -150,6 +151,7 @@ export type TeamGame = {
 
     status: GameStatus;
     game_phase: GamePhase;
+    phase_detail: string | null;
 
     home_name: string;
     home_full_name: string;
@@ -198,6 +200,7 @@ export type LiveScore = {
 
     status: GameStatus;
     game_phase: GamePhase;
+    phase_detail: string | null;
 
     actual_slop: number | null;
     actual_watchability: number | null;

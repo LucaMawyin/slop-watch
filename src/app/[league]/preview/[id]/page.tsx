@@ -8,7 +8,7 @@ import TeamLogo from "@/components/TeamLogo";
 import { getHeatColour } from "@/lib/getHeatColour";
 import { getLocalDate } from "@/lib/getLocalDate";
 import { getSlopBadge } from "@/lib/getSlopBadge";
-import { getStatusBadgeLabel } from "@/lib/getStatusBadgeLabel";
+import { getStatusBadge } from "@/lib/getStatusBadgeLabel";
 import { leagues } from "@/lib/leagues";
 import { slugify } from "@/lib/slugify";
 import { Game, GAME_PHASES, GAME_STATUSES, LiveScore } from "@/lib/types";
@@ -336,22 +336,15 @@ export default function PreviewPage({ params }: Props) {
         ? getHeatColour(1 - watchability)
         : undefined;
 
-    const gameHasStarted = new Date(game.date).getTime() <= now;
-
     const isFinal =
         game.status === GAME_STATUSES.FINAL ||
         game.actual_slop != null;
 
-    const isLive = gameHasStarted && !isFinal;
+    const isLive =
+        !isFinal &&
+        new Date(game.date).getTime() <= now;
 
-    const statusBadgeLabel = getStatusBadgeLabel(
-        isFinal
-            ? GAME_STATUSES.FINAL
-            : isLive
-                ? GAME_STATUSES.LIVE
-                : game.status,
-        game.game_phase
-    );
+    const statusBadge = getStatusBadge(game, now);
 
     const showScores =
         isFinal ||
@@ -472,27 +465,10 @@ export default function PreviewPage({ params }: Props) {
                                     VS
                                 </div>
 
-                                <div className="hidden sm:block">
+                                <div className="hidden sm:block space-y-2">
                                     {showScores ? (
                                         <>
-                                            <Badge
-                                                title={statusBadgeLabel ?? "LIVE"}
-                                                x={3}
-                                                y={1}
-                                                className="mb-1 border-none w-fit"
-                                                bgColour={isFinal ? "bg-sky-950" : "bg-green-950"}
-                                                textColour={isFinal ? "text-sky-400" : "text-green-400"}
-                                            >
-                                                {isLive && (
-                                                    <span className="
-                                                        h-1.5
-                                                        w-1.5
-                                                        animate-pulse
-                                                        rounded-full
-                                                        bg-green-400
-                                                    " />
-                                                )}
-                                            </Badge>
+                                            {statusBadge}
                                             <div className="
                                                 flex
                                                 flex-col
@@ -559,28 +535,7 @@ export default function PreviewPage({ params }: Props) {
                             w-full
                             gap-4
                         ">
-                            {(isLive || isFinal) && (
-                                <Badge
-                                    title={statusBadgeLabel ?? "LIVE"}
-                                    x={3}
-                                    y={1}
-                                    className="border-none w-fit self-center"
-                                    bgColour={isFinal ? "bg-sky-950" : "bg-green-950"}
-                                    textColour={isFinal ? "text-sky-400" : "text-green-400"}
-                                >
-                                    {isLive && (
-                                        <span className="
-                                            h-1.5
-                                            w-1.5
-                                            animate-pulse
-                                            rounded-full
-                                            bg-green-400
-                                        " />
-                                    )}
-                                </Badge>
-                            )}
-
-
+                            {(isLive || isFinal) && statusBadge}
                                 
                             <div className="
                                 flex
