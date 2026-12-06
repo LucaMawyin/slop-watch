@@ -2964,6 +2964,12 @@ async def game_score(game_id: str, request: Request):
 
     cached_score = get_cached(score_cache_key)
 
+    if league == "pwhl":
+        print(
+            f"PWHL REDIS DEBUG {game_id}: {cached_score}",
+            flush=True,
+        )
+
     if cached_score is not None:
 
         fetched_at = cached_score.get("fetched_at")
@@ -3301,6 +3307,15 @@ async def game_score(game_id: str, request: Request):
     )
 
     score = score or {}
+
+    if league == "pwhl":
+        print(
+            f"PWHL SCORE DEBUG {game_id}: "
+            f"provider={score}, "
+            f"cached_phase={cached_game_phase}, "
+            f"cached_detail={cached_phase_detail}",
+            flush=True,
+        )
 
     # Provider values take priority; cached values are fallbacks.
     home_score = (

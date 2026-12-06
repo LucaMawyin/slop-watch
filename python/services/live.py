@@ -7,6 +7,7 @@ from config.sports import SPORT_CONFIG
 from services.games import (
     get_game_status,
     get_game_phase,
+    fetch_schedule,
 )
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
@@ -420,6 +421,22 @@ def calculate_live_metrics(
         "live_watchability": live_watchability_percentile,
     }
 
+def fetch_schedule_frame(league, start, end):
+
+    schedules = fetch_schedule(
+        league,
+        start,
+        end,
+    )
+
+    if not schedules:
+        return pd.DataFrame()
+
+    return pd.concat(
+        schedules,
+        ignore_index=True,
+    )
+
 def get_live_score(
     league,
     game_id,
@@ -428,110 +445,27 @@ def get_live_score(
 ):
     
     config = SPORT_CONFIG[league]
-    schedule_function = config["schedule_function"]
 
-    game_date = pd.Timestamp(game_date)
+    game_date = pd.Timestamp(game_date).normalize()
 
-    # ---------------------------------
-    # PWHL
-    # ---------------------------------
+    fetch_start = game_date - pd.Timedelta(days=1)
+    fetch_end = game_date + pd.Timedelta(days=1)
 
-    if league == "pwhl":
+    schedule_id = (
+        f"{fetch_start.strftime('%Y%m%d')}-"
+        f"{fetch_end.strftime('%Y%m%d')}"
+    )
 
-        games = get_cached_schedule(
+    games = get_cached_schedule(
+        league,
+        schedule_id,
+        lambda: fetch_schedule_frame(
             league,
-            f"season-{game_date.year}",
-            lambda: schedule_function(
-                season=game_date.year,
-                return_as_pandas=True,
-            ),
-            force_refresh=force_refresh,
-        )
-
-    # ---------------------------------
-    # SOCCER
-    # ---------------------------------
-
-    elif "league" in config:
-
-        date_range = pd.date_range(
-            start=game_date - pd.Timedelta(days=1),
-            end=game_date + pd.Timedelta(days=1),
-            freq="D",
-        )
-
-        game_frames = []
-
-        for date in date_range:
-            schedule_date = date.strftime("%Y%m%d")
-
-            result = get_cached_schedule(
-                league,
-                schedule_date,
-                lambda: schedule_function(
-                    league=config["league"],
-                    dates=schedule_date,
-                    return_as_pandas=True,
-                    limit=500,
-                ),
-                force_refresh=force_refresh,
-            )
-
-            if result is not None and not result.empty:
-                result = result.rename(columns={
-                    "event_id": "game_id",
-                })
-
-                game_frames.append(result)
-
-        games = (
-            pd.concat(game_frames, ignore_index=True)
-            if game_frames
-            else pd.DataFrame()
-        )
-
-        if not games.empty:
-            games = games.drop_duplicates(subset=["game_id"])
-
-    # ---------------------------------
-    # ESPN
-    # ---------------------------------
-
-    else:
-
-        date_range = pd.date_range(
-            start=game_date - pd.Timedelta(days=1),
-            end=game_date + pd.Timedelta(days=1),
-            freq="D",
-        )
-
-        game_frames = []
-
-        for date in date_range:
-            schedule_date = date.strftime("%Y%m%d")
-
-            result = get_cached_schedule(
-                league,
-                schedule_date,
-                lambda: schedule_function(
-                    dates=schedule_date,
-                    return_as_pandas=True,
-                    limit=500,
-                ),
-                force_refresh=force_refresh,
-            )
-
-            if result is not None and not result.empty:
-                game_frames.append(result)
-
-        games = (
-            pd.concat(game_frames, ignore_index=True)
-            if game_frames
-            else pd.DataFrame()
-        )
-
-        if not games.empty:
-            games = games.drop_duplicates(subset=["game_id"])
+            fetch_start,
+            fetch_end,
+        ),
+        force_refresh=force_refresh,
+    )
 
     if games is None or games.empty:
         return {

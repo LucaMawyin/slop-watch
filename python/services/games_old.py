@@ -9,9 +9,11 @@ from config.sports import (
     SPORT_CONFIG,
     GAME_STATUSES,
     GAME_PHASES,
+    PHASE_CONFIG,
     encode_game_status,
     encode_game_phase,
 )
+from services.games import fetch_schedule
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
@@ -264,125 +266,104 @@ def get_game_phase(row, league):
         phase_detail = "2ND HALF"
 
     # ---------------------------------
-    # PERIOD-BASED CLASSIFICATION
+    # SPORT-BASED PERIOD CLASSIFICATION
     # ---------------------------------
 
-    else:
+    sport = SPORT_CONFIG[league]["sport"]
+    phase_config = PHASE_CONFIG.get(sport, {})
 
-        period = pd.to_numeric(
-            row.get("status_period"),
-            errors="coerce",
+    # Find the period using the sport's configured fields
+    period = None
+
+    for column in phase_config.get("period_fields", []):
+        value = pd.to_numeric(row.get(column), errors="coerce")
+
+        if pd.notna(value):
+            period = int(value)
+            break
+
+    # Some sports use text instead of numeric periods (e.g. PWHL)
+    text_field = phase_config.get("text_field")
+
+    if period is None and text_field:
+        raw_period = str(row.get(text_field, "")).upper()
+
+        for label, number in phase_config.get(
+            "text_periods", {}
+        ).items():
+            if label in raw_period:
+                period = number
+                break
+
+    # Allow a row-specific regulation-period value to override config
+    regulation_periods = pd.to_numeric(
+        row.get("format_regulation_periods"),
+        errors="coerce",
+    )
+
+    if pd.isna(regulation_periods):
+        regulation_periods = phase_config.get(
+            "regulation_periods"
         )
 
-        if pd.isna(period):
-            period = pd.to_numeric(
-                row.get("period"),
-                errors="coerce",
+    period_name = phase_config.get("period_name")
+
+    if period is not None and period > 0:
+
+        # Baseball innings
+        if sport == "baseball":
+
+            phase = "REGULATION"
+
+            half_fields = phase_config.get(
+                "half_fields",
+                [],
             )
 
-        if pd.isna(period):
-            period = pd.to_numeric(
-                row.get("period_number"),
-                errors="coerce",
-            )
+            inning_half = " ".join(
+                str(row.get(column, ""))
+                for column in half_fields
+                if pd.notna(row.get(column))
+            ).upper()
 
-        regulation_periods = pd.to_numeric(
-            row.get("format_regulation_periods"),
-            errors="coerce",
-        )
+            if "BOTTOM" in inning_half:
+                phase_detail = f"BOTTOM {_ordinal(period)}"
 
-        default_regulation_periods = {
-            "nba": 4,
-            "wnba": 4,
-            "nfl": 4,
-            "cfb": 4,
-            "nhl": 3,
-            "pwhl": 3,
-            "mls": 2,
-            "epl": 2,
-            "laliga": 2,
-            "serie_a": 2,
-            "bundesliga": 2,
-            "ligue_1": 2,
-        }
+            elif "TOP" in inning_half:
+                phase_detail = f"TOP {_ordinal(period)}"
 
-        if pd.isna(regulation_periods):
-            regulation_periods = default_regulation_periods.get(league)
+            else:
+                phase_detail = f"{_ordinal(period)} INNING"
 
-        if pd.notna(period) and period > 0:
+        elif regulation_periods is not None:
 
-            period = int(period)
+            if period > regulation_periods:
 
-            if league == "mlb":
+                if sport == "soccer":
+                    phase = "EXTRA_TIME"
+                    phase_detail = "EXTRA TIME"
+
+                else:
+                    phase = "OVERTIME"
+                    phase_detail = "OVERTIME"
+
+            else:
 
                 phase = "REGULATION"
 
-                inning_half = " ".join(
-                    str(row.get(column, ""))
-                    for column in [
-                        "inning_half",
-                        "half_inning",
-                        "situation",
-                    ]
-                    if pd.notna(row.get(column))
-                ).upper()
-
-                if "BOTTOM" in inning_half:
-                    phase_detail = f"BOTTOM {_ordinal(period)}"
-
-                elif "TOP" in inning_half:
-                    phase_detail = f"TOP {_ordinal(period)}"
-
-                else:
-                    phase_detail = f"{_ordinal(period)} INNING"
-
-            elif pd.notna(regulation_periods):
-
-                if period > regulation_periods:
-
-                    if league in [
-                        "mls",
-                        "epl",
-                        "laliga",
-                        "serie_a",
-                        "bundesliga",
-                        "ligue_1",
-                    ]:
-                        phase = "EXTRA_TIME"
-                        phase_detail = "EXTRA TIME"
-
-                    else:
-                        phase = "OVERTIME"
-                        phase_detail = "OVERTIME"
-
-                else:
-
-                    phase = "REGULATION"
-
-                    if league in ["nba", "wnba", "nfl", "cfb"]:
-                        phase_detail = f"{_ordinal(period)} QUARTER"
-
-                    elif league in ["nhl", "pwhl"]:
-                        phase_detail = f"{_ordinal(period)} PERIOD"
-
-                    elif league in [
-                        "mls",
-                        "epl",
-                        "laliga",
-                        "serie_a",
-                        "bundesliga",
-                        "ligue_1",
-                    ]:
-                        phase_detail = f"{_ordinal(period)} HALF"
-
-            else:
-                phase = "UNKNOWN"
-
-        elif "FINAL" in details or "FULL_TIME" in details:
-            phase = "REGULATION"
+                if period_name:
+                    phase_detail = (
+                        f"{_ordinal(period)} {period_name}"
+                    )
 
         else:
             phase = "UNKNOWN"
+
+    elif "FINAL" in details or "FULL_TIME" in details:
+        phase = "REGULATION"
+
+    else:
+        phase = "UNKNOWN"
 
     return encode_game_phase(phase), phase_detail
 
@@ -637,8 +618,6 @@ def get_future_games(prediction_date=None, days_ahead=30, league="nba"):
     if league not in SPORT_CONFIG:
         raise ValueError(f"Unsupported league: {league}")
 
-    schedule_function = SPORT_CONFIG[league]["schedule_function"]
-
     if prediction_date is None:
         prediction_date = pd.Timestamp.now(tz="UTC")
 
@@ -649,88 +628,14 @@ def get_future_games(prediction_date=None, days_ahead=30, league="nba"):
     else:
         prediction_date = prediction_date.tz_convert("UTC")
 
-
     prediction_date = prediction_date.normalize()
     end_date = prediction_date + pd.Timedelta(days=days_ahead)
 
-    games = []
-
-    # PWHL
-    if league == "pwhl":
-
-        for season in range(
-            prediction_date.year,
-            end_date.year + 1
-        ):
-            try:
-                df = schedule_function(
-                    season=season,
-                    return_as_pandas=True
-                )
-            except ValueError:
-                continue
-
-            if df is not None and not df.empty:
-                df = df.rename(columns={
-                    "game_date": "date",
-                    "home_team_id": "home_id",
-                    "home_team": "home_name",
-                    "away_team_id": "away_id",
-                    "away_team": "away_name",
-                    "venue":"venue_full_name",
-                })
-
-                df["season_id"] = pd.to_numeric(
-                    df["season_id"],
-                    errors="coerce"
-                )
-                
-                games.append(df)
-                
-    # Soccer
-    elif "league" in SPORT_CONFIG[league]:
-
-        current_date = prediction_date.normalize()
-
-        while current_date <= end_date:
-
-            df = schedule_function(
-                league=SPORT_CONFIG[league]["league"],
-                dates=current_date.strftime("%Y%m%d"),
-                return_as_pandas=True,
-                limit=500
-            )
-
-            if df is not None and not df.empty:
-
-                df = df.rename(columns={
-                    "event_id": "game_id",
-                    "home_team": "home_name",
-                    "home_team_id": "home_id",
-                    "away_team": "away_name",
-                    "away_team_id": "away_id",
-                    "venue": "venue_full_name",
-                })
-
-                games.append(df)
-
-            current_date += pd.Timedelta(days=1)
-
-    # ESPN
-    else:
-        current_date = prediction_date.normalize()
-        while current_date <= end_date:
-
-            df = schedule_function(
-                dates=current_date.strftime("%Y%m%d"),
-                return_as_pandas=True,
-                limit=50
-            )
-
-            if df is not None and not df.empty:
-                games.append(df)
-
-            current_date += pd.Timedelta(days=1)
+    games = fetch_schedule(
+        league,
+        prediction_date,
+        end_date,
+    )
 
     if not games:
         print(
@@ -768,10 +673,13 @@ def get_future_games(prediction_date=None, days_ahead=30, league="nba"):
     # ESPN
     if league in ["nba", "wnba", "nfl", "cfb", "nhl", "mlb"]:
 
+        if "season_type" not in df.columns:
+            df["season_type"] = 2
+
         df["season_type"] = pd.to_numeric(
             df["season_type"],
-            errors="coerce"
-        )
+            errors="coerce",
+        ).fillna(2)
 
     # PWHL
     elif league == "pwhl":

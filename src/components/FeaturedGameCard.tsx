@@ -68,6 +68,22 @@ export default function FeaturedGameCard({
 
     const statusBadge = getStatusBadge(game, now);
 
+    if (game.league === "pwhl") {
+        console.log("PWHL GAME STATUS:", {
+            game_id: game.game_id,
+            date: game.date,
+            status: game.status,
+            status_type: typeof game.status,
+            game_phase: game.game_phase,
+            phase_detail: game.phase_detail,
+            actual_slop: game.actual_slop,
+            home_score: game.home_score,
+            away_score: game.away_score,
+            isFinal,
+            isLive,
+        });
+    }
+
     const gameUrl = `/${game.league}/preview/${game.game_id}?date=${getLocalDate(game.date)}`;
 
     return (

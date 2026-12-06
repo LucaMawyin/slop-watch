@@ -5,12 +5,202 @@ import warnings
 
 from config.sports import (
     SPORT_CONFIG,
+    STATUS_CONFIG,
+    PHASE_CONFIG,
     DATA_RANGE_YEARS,
     encode_game_status,
     encode_game_phase,
 )
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
+
+
+def _add_date_columns(df):
+    """Normalize dates and add calendar columns."""
+
+    df = df.copy()
+
+    df["date"] = pd.to_datetime(
+        df["date"],
+        utc=True,
+        errors="coerce",
+    )
+
+    df["month"] = df["date"].dt.month
+    df["day"] = df["date"].dt.day
+    df["year"] = df["date"].dt.year
+
+    return df
+
+
+def fetch_daily_schedule(config, start, end):
+    """Fetch standard ESPN schedules one day at a time."""
+
+    schedule_function = config["schedule_function"]
+    schedules = []
+
+    current_date = start
+
+    while current_date <= end:
+
+        df = schedule_function(
+            dates=current_date.strftime("%Y%m%d"),
+            return_as_pandas=True,
+            limit=50,
+        )
+
+        if df is not None and not df.empty:
+
+            df = _add_date_columns(df)
+
+            df["season_type"] = pd.to_numeric(
+                df["season_type"],
+                errors="coerce",
+            )
+
+            df["is_postseason"] = (
+                df["season_type"] == 3
+            ).astype(int)
+
+            schedules.append(df)
+
+        current_date += pd.Timedelta(days=1)
+
+    return schedules
+
+
+def fetch_daily_league_schedule(config, start, end):
+    """Fetch soccer schedules one day at a time."""
+
+    schedule_function = config["schedule_function"]
+    schedules = []
+
+    current_date = start
+
+    while current_date <= end:
+
+        df = schedule_function(
+            league=config["league"],
+            dates=current_date.strftime("%Y%m%d"),
+            return_as_pandas=True,
+            limit=500,
+        )
+
+        if df is not None and not df.empty:
+
+            df = df.rename(columns={
+                "event_id": "game_id",
+                "home_team": "home_name",
+                "home_team_id": "home_id",
+                "away_team": "away_name",
+                "away_team_id": "away_id",
+                "venue": "venue_full_name",
+            })
+
+            df = _add_date_columns(df)
+
+            df["season_type"] = 2
+            df["is_postseason"] = 0
+
+            schedules.append(df)
+
+        current_date += pd.Timedelta(days=1)
+
+    return schedules
+
+
+def fetch_season_schedule(config, start, end):
+    """Fetch PWHL schedules by season."""
+
+    schedule_function = config["schedule_function"]
+
+    first_season = config["schedule_start_season"]
+
+    schedules = []
+
+    for season in range(
+        max(start.year, first_season),
+        end.year + 1,
+    ):
+
+        try:
+            df = schedule_function(
+                season=season,
+                return_as_pandas=True,
+            )
+
+        except ValueError as e:
+
+            if "no pwhl season" in str(e).lower():
+                continue
+
+            raise
+
+        if df is None or df.empty:
+            continue
+
+        df = df.rename(columns={
+            "game_date": "date",
+            "home_team_id": "home_id",
+            "home_team": "home_name",
+            "away_team_id": "away_id",
+            "away_team": "away_name",
+            "venue": "venue_full_name",
+        })
+
+        df = _add_date_columns(df)
+
+        df["season_id"] = pd.to_numeric(
+            df["season_id"],
+            errors="coerce",
+        )
+
+        df["season_type"] = (
+            df["season_id"]
+            .mod(3)
+            .replace({
+                1: 1,
+                2: 2,
+                0: 3,
+            })
+        )
+
+        df["is_postseason"] = (
+            df["season_type"] == 3
+        ).astype(int)
+
+        schedules.append(df)
+
+    return schedules
+
+
+SCHEDULE_FETCHERS = {
+    "daily": fetch_daily_schedule,
+    "daily_league": fetch_daily_league_schedule,
+    "season": fetch_season_schedule,
+}
+
+
+def fetch_schedule(league, start, end):
+    """Fetch schedules using the league's configured schedule type."""
+
+    if league not in SPORT_CONFIG:
+        raise ValueError(f"Unsupported league: {league}")
+
+    config = SPORT_CONFIG[league]
+
+    schedule_type = config.get("schedule_type")
+
+    fetcher = SCHEDULE_FETCHERS.get(schedule_type)
+
+    if fetcher is None:
+        raise ValueError(
+            f"Unsupported schedule type '{schedule_type}' "
+            f"for league '{league}'"
+        )
+
+    return fetcher(config, start, end)
+
 
 
 def get_game_status(row, league):
@@ -94,13 +284,17 @@ def get_game_status(row, league):
 
 def get_game_phase(row, league):
 
+    config = SPORT_CONFIG[league]
+    sport = config["sport"]
+    phase_config = PHASE_CONFIG[sport]
+
+    # Preserve an existing valid phase when its detail is available.
     existing_phase = pd.to_numeric(
         row.get("game_phase"),
         errors="coerce",
     )
 
-    valid_phases = set(
-        # Numeric values from the phase enum
+    valid_phases = {
         encode_game_phase(name)
         for name in [
             "UNKNOWN",
@@ -113,7 +307,7 @@ def get_game_phase(row, league):
             "HALFTIME",
             "INTERMISSION",
         ]
-    )
+    }
 
     if pd.notna(existing_phase) and int(existing_phase) in valid_phases:
         existing_detail = row.get("phase_detail")
@@ -121,8 +315,7 @@ def get_game_phase(row, league):
         if pd.notna(existing_detail) and str(existing_detail).strip():
             return int(existing_phase), existing_detail
 
-        existing_phase = int(existing_phase)
-
+    # Collect provider-supplied descriptions.
     phase_fields = [
         "status_type_detail",
         "status_type_short_detail",
@@ -144,7 +337,7 @@ def get_game_phase(row, league):
     phase_detail = None
 
     # ---------------------------------
-    # BROAD PHASE
+    # SHARED PHASE DESCRIPTIONS
     # ---------------------------------
 
     if "SHOOTOUT" in details or "FINAL/SO" in details:
@@ -171,85 +364,130 @@ def get_game_phase(row, league):
         phase = "INTERMISSION"
         phase_detail = "INTERMISSION"
 
-    elif "STATUS_FIRST_HALF" in details:
-        phase = "REGULATION"
-        phase_detail = "1ST HALF"
-
-    elif "STATUS_SECOND_HALF" in details:
-        phase = "REGULATION"
-        phase_detail = "2ND HALF"
-
     # ---------------------------------
-    # SPORT-SPECIFIC DESCRIPTORS
+    # SPORT-BASED PERIOD HANDLING
     # ---------------------------------
 
-    elif league == "mlb":
+    else:
 
-        # Prefer a provider-supplied description when available.
-        phase = "REGULATION"
+        # Get the first usable numeric period from configured fields.
+        period = None
 
-        inning = pd.to_numeric(
-            row.get("inning", row.get("period")),
-            errors="coerce"
-        )
+        for field in phase_config.get("period_fields", []):
+            value = pd.to_numeric(
+                row.get(field),
+                errors="coerce",
+            )
 
-        if pd.notna(inning):
+            if pd.notna(value):
+                period = int(value)
+                break
 
-            inning = int(inning)
+        # BASKETBALL / FOOTBALL
+        if sport in ["basketball", "football"]:
 
-            if "BOTTOM" in details:
-                phase_detail = f"BOTTOM {inning}{_ordinal(inning)}"
+            if period is not None:
 
-            elif "TOP" in details:
-                phase_detail = f"TOP {inning}{_ordinal(inning)}"
-
-            else:
-                phase_detail = f"{inning}{_ordinal(inning)} INNING"
-
-    elif league in ["nba", "wnba", "nfl", "cfb"]:
-
-        period = pd.to_numeric(
-            row.get(
-                "status_period",
-                row.get("period", row.get("period_number"))
-            ),
-            errors="coerce"
-        )
-
-        if pd.notna(period):
-
-            period = int(period)
-
-            if league in ["nfl", "cfb"]:
-
-                if period > 4:
+                if period > phase_config["overtime_after"]:
                     phase = "OVERTIME"
                     phase_detail = "OVERTIME"
-                else:
+
+                elif period > 0:
                     phase = "REGULATION"
-                    phase_detail = f"{period}{_ordinal(period)} QUARTER"
+                    phase_detail = (
+                        f"{period}{_ordinal(period)} "
+                        f"{phase_config['period_name']}"
+                    )
 
-            else:
+        # HOCKEY
+        elif sport == "hockey":
 
-                if period > 4:
+            phase = "REGULATION"
+
+            # Support text-based periods, such as PWHL's "10:36 1st".
+            text_field = phase_config.get("text_field")
+            text_value = str(
+                row.get(text_field, "")
+            ).strip().upper() if text_field else ""
+
+            text_period = None
+
+            for token in text_value.split():
+                if token in phase_config["text_periods"]:
+                    text_period = phase_config["text_periods"][token]
+                    break
+
+            if text_period is not None:
+                period = text_period
+
+            if period is not None:
+
+                if period > phase_config["overtime_after"]:
                     phase = "OVERTIME"
                     phase_detail = "OVERTIME"
-                else:
+
+                elif period > 0:
                     phase = "REGULATION"
-                    phase_detail = f"{period}{_ordinal(period)} QUARTER"
+                    phase_detail = (
+                        f"{period}{_ordinal(period)} "
+                        f"{phase_config['period_name']}"
+                    )
 
-    elif league in ["nhl", "pwhl"]:
+            elif "OVERTIME" in text_value or " OT" in text_value:
+                phase = "OVERTIME"
+                phase_detail = "OVERTIME"
 
-        phase = "REGULATION"
+            elif "SHOOTOUT" in text_value:
+                phase = "SHOOTOUT"
+                phase_detail = "SHOOTOUT"
 
-        period = pd.to_numeric(
-            row.get("period", row.get("period_number")),
-            errors="coerce"
-        )
+        # BASEBALL
+        elif sport == "baseball":
 
-        if pd.notna(period):
-            period = int(period)
-            phase_detail = f"{period}{_ordinal(period)} PERIOD"
+            if period is not None and period > 0:
+
+                phase = "REGULATION"
+
+                half = " ".join(
+                    str(row.get(field, ""))
+                    for field in phase_config.get("half_fields", [])
+                    if pd.notna(row.get(field))
+                ).upper()
+
+                if "BOTTOM" in details or "BOTTOM" in half:
+                    phase_detail = f"BOTTOM {period}{_ordinal(period)}"
+
+                elif "TOP" in details or "TOP" in half:
+                    phase_detail = f"TOP {period}{_ordinal(period)}"
+
+                else:
+                    phase_detail = (
+                        f"{period}{_ordinal(period)} "
+                        f"{phase_config['period_name']}"
+                    )
+
+        # SOCCER
+        elif sport == "soccer":
+
+            if "STATUS_FIRST_HALF" in details:
+                phase = "REGULATION"
+                phase_detail = "1ST HALF"
+
+            elif "STATUS_SECOND_HALF" in details:
+                phase = "REGULATION"
+                phase_detail = "2ND HALF"
+
+            elif period is not None:
+
+                if period <= phase_config["regulation_periods"]:
+                    phase = "REGULATION"
+                    phase_detail = (
+                        f"{period}{_ordinal(period)} HALF"
+                    )
+
+                else:
+                    phase = "EXTRA_TIME"
+                    phase_detail = "EXTRA TIME"
 
     return encode_game_phase(phase), phase_detail
 
@@ -399,163 +637,11 @@ def get_games(
 
     fetch_end = end_date
 
-    config = SPORT_CONFIG[league]
-    schedule_function = config["schedule_function"]
-
-    games = []
-
-    # ---------------------------------
-    # PWHL
-    # ---------------------------------
-
-    if league == "pwhl":
-
-        first_season = 2024
-
-        for season in range(
-            max(fetch_start.year, first_season),
-            fetch_end.year + 1
-        ):
-
-            try:
-                df = schedule_function(
-                    season=season,
-                    return_as_pandas=True
-                )
-
-            except ValueError as e:
-                if "no pwhl season" in str(e).lower():
-                    continue
-
-                raise
-
-            if df is not None and not df.empty:
-
-                df = df.rename(columns={
-                    "game_date": "date",
-                    "home_team_id": "home_id",
-                    "home_team": "home_name",
-                    "away_team_id": "away_id",
-                    "away_team": "away_name",
-                    "venue": "venue_full_name",
-                })
-
-                df["date"] = pd.to_datetime(
-                    df["date"],
-                    utc=True,
-                    errors="coerce"
-                )
-
-                df["month"] = df["date"].dt.month
-                df["day"] = df["date"].dt.day
-                df["year"] = df["date"].dt.year
-
-                df["season_id"] = pd.to_numeric(
-                    df["season_id"],
-                    errors="coerce"
-                )
-
-                df["season_type"] = (
-                    df["season_id"]
-                    .mod(3)
-                    .replace({
-                        1: 1,  # Preseason
-                        2: 2,  # Regular season
-                        0: 3,  # Postseason
-                    })
-                )
-
-                df["is_postseason"] = (
-                    df["season_type"] == 3
-                ).astype(int)
-
-                games.append(df)
-
-    # ---------------------------------
-    # SOCCER
-    # ---------------------------------
-
-    elif "league" in SPORT_CONFIG[league]:
-
-        current_date = fetch_start
-
-        while current_date <= fetch_end:
-
-            df = schedule_function(
-                league=config["league"],
-                dates=current_date.strftime("%Y%m%d"),
-                return_as_pandas=True,
-                limit=500
-            )
-
-            if df is not None and not df.empty:
-
-                df = df.rename(columns={
-                    "event_id" : "game_id",
-                    "home_team": "home_name",
-                    "home_team_id": "home_id",
-                    "away_team": "away_name",
-                    "away_team_id": "away_id",
-                    "venue": "venue_full_name",
-                })
-
-                df["date"] = pd.to_datetime(
-                    df["date"],
-                    utc=True,
-                    errors="coerce"
-                )
-
-                df["month"] = df["date"].dt.month
-                df["day"] = df["date"].dt.day
-                df["year"] = df["date"].dt.year
-
-                df["season_type"] = 2
-                df["is_postseason"] = 0
-
-                games.append(df)
-
-            current_date += pd.Timedelta(days=1)
-
-    # ---------------------------------
-    # ESPN
-    # ---------------------------------
-
-    else:
-
-        current_date = fetch_start
-
-        while current_date <= fetch_end:
-
-            df = schedule_function(
-                dates=current_date.strftime("%Y%m%d"),
-                return_as_pandas=True,
-                limit=50
-            )
-
-            if df is not None and not df.empty:
-
-                df["date"] = pd.to_datetime(
-                    df["date"],
-                    utc=True,
-                    errors="coerce"
-                )
-
-                df["month"] = df["date"].dt.month
-                df["day"] = df["date"].dt.day
-                df["year"] = df["date"].dt.year
-
-                df["season_type"] = pd.to_numeric(
-                    df["season_type"],
-                    errors="coerce"
-                )
-
-                df["is_postseason"] = (
-                    df["season_type"] == 3
-                ).astype(int)
-
-                games.append(df)
-
-            current_date += pd.Timedelta(days=1)
+    games = fetch_schedule(
+        league,
+        fetch_start,
+        fetch_end,
+    )
 
     # ---------------------------------
     # COMBINE API DATA
@@ -814,9 +900,7 @@ def get_games(
                 f"{league} historical data is missing season_type"
             )
 
-        season_games = season_games[
-            regular_season
-        ].sort_values("date")
+        season_games = season_games.sort_values("date")
 
         # Build season record from completed games
         for _, game in season_games.iterrows():

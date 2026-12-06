@@ -85,6 +85,65 @@ GAME_PHASES = {
     "INTERMISSION": 7,
 }
 
+STATUS_CONFIG = {
+    "espn": {
+        "fields": ["status_type_name"],
+    },
+
+    "soccer": {
+        "fields": [
+            "status",
+            "status_type_name",
+            "status_type_description",
+            "status_type_state",
+            "status_type_detail",
+            "status_type_short_detail",
+            "status_type_alt_detail",
+        ],
+    },
+
+    "pwhl": {
+        "fields": ["game_status"],
+    },
+}
+
+PHASE_CONFIG = {
+    "basketball": {
+        "period_fields": ["status_period", "period", "period_number"],
+        "period_name": "QUARTER",
+        "overtime_after": 4,
+    },
+
+    "football": {
+        "period_fields": ["status_period", "period", "period_number"],
+        "period_name": "QUARTER",
+        "overtime_after": 4,
+    },
+
+    "hockey": {
+        "period_fields": ["period", "period_number", "status_period"],
+        "period_name": "PERIOD",
+        "text_field": "game_status",
+        "text_periods": {
+            "1ST": 1,
+            "2ND": 2,
+            "3RD": 3,
+        },
+        "overtime_after": 3,
+    },
+
+    "baseball": {
+        "period_fields": ["inning", "period", "inning_number"],
+        "half_fields": ["inning_half", "half_inning"],
+        "period_name": "INNING",
+    },
+
+    "soccer": {
+        "period_fields": ["period", "period_number"],
+        "regulation_periods": 2,
+    },
+}
+
 def encode_game_status(status):
     if status is None:
         return GAME_STATUSES["UNKNOWN"]
@@ -166,7 +225,7 @@ GAME_FEATURES = [
     "season_type",
     "season",
     "status",
-    "phase",
+    "game_phase",
     "phase_detail",
 
     # Score
@@ -303,6 +362,13 @@ SPORT_CONFIG = {
     # ---------------------------------
 
     "nba": {
+
+        # Type
+        "sport": "basketball",
+        "status_type": "espn",
+        "schedule_type": "daily",
+
+
         # Data
         "schedule_function": espn_nba_schedule,
         "statistics_function": espn_nba_game_team_statistics,
@@ -336,6 +402,12 @@ SPORT_CONFIG = {
     },
 
     "wnba": {
+
+        # Type
+        "sport": "basketball",
+        "status_type": "espn",
+        "schedule_type": "daily",
+
         # Data
         "schedule_function": espn_wnba_schedule,
         "statistics_function": espn_wnba_game_team_statistics,
@@ -373,6 +445,12 @@ SPORT_CONFIG = {
     # ---------------------------------
 
     "nfl": {
+
+        # Type
+        "sport": "football",
+        "status_type": "espn",
+        "schedule_type": "daily",
+
         # Data
         "schedule_function": espn_nfl_schedule,
         "statistics_function": espn_nfl_game_team_statistics,
@@ -411,6 +489,12 @@ SPORT_CONFIG = {
     },
 
     "cfb": {
+
+        # Type
+        "sport": "football",
+        "status_type": "espn",
+        "schedule_type": "daily",
+
         # Data
         "schedule_function": espn_cfb_schedule,
         "statistics_function": espn_cfb_game_team_statistics,
@@ -453,6 +537,12 @@ SPORT_CONFIG = {
     # ---------------------------------
 
     "nhl": {
+
+        # Type
+        "sport": "hockey",
+        "status_type": "espn",
+        "schedule_type": "daily",
+
         # Data
         "schedule_function": espn_nhl_schedule,
         "statistics_function": espn_nhl_game_team_statistics,
@@ -485,12 +575,18 @@ SPORT_CONFIG = {
     },
 
     "pwhl": {
+
+        # Type
+        "sport": "hockey",
+        "status_type": "pwhl",
+        "schedule_type": "season",
+        "schedule_start_season": 2024,
+
         # Data
         "schedule_function": pwhl_schedule,
         "statistics_function": pwhl_game_summary,
         "output": "data/raw/pwhl_games.csv",
         "processed_output": "data/processed/pwhl_games.csv",
-        "schedule_type": "season",
         "extra_features": [
             "shots_on_goal",
             "blocked_shots",
@@ -518,6 +614,12 @@ SPORT_CONFIG = {
     # ---------------------------------
 
     "mlb": {
+
+        # Type
+        "sport": "baseball",
+        "status_type": "espn",
+        "schedule_type": "daily",
+
         # Data
         "schedule_function": espn_mlb_schedule,
         "statistics_function": espn_mlb_game_team_statistics,
@@ -551,6 +653,12 @@ SPORT_CONFIG = {
     # ---------------------------------
 
     "mls": {
+
+        # Type
+        "sport": "soccer",
+        "status_type": "soccer",
+        "schedule_type": "daily_league",
+
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_mls_summary,
@@ -581,6 +689,12 @@ SPORT_CONFIG = {
     },
 
     "epl": {
+
+        # Type
+        "sport": "soccer",
+        "status_type": "soccer",
+        "schedule_type": "daily_league",
+
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_epl_summary,
@@ -611,6 +725,12 @@ SPORT_CONFIG = {
     },
 
     "laliga": {
+
+        # Type
+        "sport": "soccer",
+        "status_type": "soccer",
+        "schedule_type": "daily_league",
+
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_laliga_summary,
@@ -641,6 +761,12 @@ SPORT_CONFIG = {
     },
 
     "serie_a": {
+
+        # Type
+        "sport": "soccer",
+        "status_type": "soccer",
+        "schedule_type": "daily_league",
+
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_seriea_summary,
@@ -671,6 +797,12 @@ SPORT_CONFIG = {
     },
 
     "bundesliga": {
+
+        # Type
+        "sport": "soccer",
+        "status_type": "soccer",
+        "schedule_type": "daily_league",
+
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_bundesliga_summary,
@@ -701,6 +833,12 @@ SPORT_CONFIG = {
     },
 
     "ligue_1": {
+
+        # Type
+        "sport": "soccer",
+        "status_type": "soccer",
+        "schedule_type": "daily_league",
+
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_ligue1_summary,
