@@ -26,6 +26,8 @@ from config.sports import (
     SPORT_LEAGUES,
     GAME_FEATURES,
     PREDICTION_FEATURES,
+    encode_game_status,
+    encode_game_phase,
 )
 from services.update_data import update_all_data, update_all_models
 from services.teams import get_teams
@@ -1433,6 +1435,28 @@ def update_model_route(request: Request):
             },
         )
     
+def apply_cached_live_score(game: dict, cached_score: dict | None):
+    if cached_score is None:
+        return game
+
+    for field in (
+        "home_score",
+        "away_score",
+        "status",
+        "game_phase",
+        "actual_slop",
+        "actual_watchability",
+        "watchability_percentile",
+        "slop_percentile",
+    ):
+        value = cached_score.get(field)
+
+        if value is not None:
+            game[field] = value
+
+    return game
+
+
 def apply_live_score(game: dict, league: str, game_date: str):
     timestamp = pd.Timestamp(game_date)
 
@@ -1453,21 +1477,10 @@ def apply_live_score(game: dict, league: str, game_date: str):
         },
     )
 
-    cached_score = get_cached(score_cache_key)
-
-    if cached_score is None:
-        return game
-
-    game["home_score"] = cached_score.get("home_score")
-    game["away_score"] = cached_score.get("away_score")
-
-    if cached_score.get("actual_slop") is not None:
-        game["actual_slop"] = cached_score.get("actual_slop")
-        game["actual_watchability"] = cached_score.get("actual_watchability")
-        game["watchability_percentile"] = cached_score.get("watchability_percentile")
-        game["slop_percentile"] = cached_score.get("slop_percentile")
-
-    return game
+    return apply_cached_live_score(
+        game,
+        get_cached(score_cache_key),
+    )
 
 
 async def process_league_games(
@@ -1558,6 +1571,14 @@ async def process_league_games(
         for column in PREDICTION_FEATURES:
             if column not in predictions.columns:
                 predictions[column] = None
+
+        predictions["status"] = predictions["status"].fillna(
+            encode_game_status("UNKNOWN")
+        )
+
+        predictions["game_phase"] = predictions["game_phase"].fillna(
+            encode_game_phase("UNKNOWN")
+        )
 
         # Cache each date separately
         local_dates = None
@@ -1849,17 +1870,7 @@ async def games(request: Request):
     )
 
     for game, cached_score in zip(score_games, score_results):
-        if cached_score is None:
-            continue
-
-        game["home_score"] = cached_score.get("home_score")
-        game["away_score"] = cached_score.get("away_score")
-
-        if cached_score.get("actual_slop") is not None:
-            game["actual_slop"] = cached_score.get("actual_slop")
-            game["actual_watchability"] = cached_score.get("actual_watchability")
-            game["watchability_percentile"] = cached_score.get("watchability_percentile")
-            game["slop_percentile"] = cached_score.get("slop_percentile")
+        apply_cached_live_score(game, cached_score)
 
     # ---------------------------------
     # CACHE COMPLETE REQUEST
@@ -2617,6 +2628,8 @@ async def game_score(game_id: str, request: Request):
                 "actual_watchability": cached_score.get("actual_watchability"),
                 "watchability_percentile": cached_score.get("watchability_percentile"),
                 "slop_percentile": cached_score.get("slop_percentile"),
+                "status": cached_score.get("status"),
+                "game_phase": cached_score.get("game_phase"),
             })
 
     print(f"SCORE {game_id}: starting CSV read", flush=True)
@@ -2698,6 +2711,16 @@ async def game_score(game_id: str, request: Request):
                 else None
             )
 
+            status = (
+                cached_score.get("status")
+                if cached_score is not None else None
+            )
+
+            game_phase = (
+                cached_score.get("game_phase")
+                if cached_score is not None else None
+            )
+
             print(
                 f"Completed game found in processed CSV: "
                 f"{league} / Game {game_id} "
@@ -2733,6 +2756,8 @@ async def game_score(game_id: str, request: Request):
                         cached_game["actual_watchability"] = actual_watchability
                         cached_game["watchability_percentile"] = watchability_percentile
                         cached_game["slop_percentile"] = slop_percentile
+                        cached_game["status"] = status
+                        cached_game["game_phase"] = game_phase
 
                         set_cached(
                             date_cache_key,
@@ -2771,6 +2796,8 @@ async def game_score(game_id: str, request: Request):
                 cached_game["actual_watchability"] = actual_watchability
                 cached_game["watchability_percentile"] = watchability_percentile
                 cached_game["slop_percentile"] = slop_percentile
+                cached_game["status"] = status
+                cached_game["game_phase"] = game_phase
 
                 set_cached(
                     game_cache_key,
@@ -2789,6 +2816,8 @@ async def game_score(game_id: str, request: Request):
                     "game_id": int(game_id),
                     "home_score": home_score,
                     "away_score": away_score,
+                    "status": status,
+                    "game_phase": game_phase,
                     "actual_slop": actual_slop,
                     "actual_watchability": actual_watchability,
                     "watchability_percentile": watchability_percentile,
@@ -2801,6 +2830,8 @@ async def game_score(game_id: str, request: Request):
                 "game_id": int(game_id),
                 "home_score": home_score,
                 "away_score": away_score,
+                "status": status,
+                "game_phase": game_phase,
                 "actual_slop": actual_slop,
                 "actual_watchability": actual_watchability,
                 "watchability_percentile": watchability_percentile,
@@ -2813,17 +2844,22 @@ async def game_score(game_id: str, request: Request):
 
     cached_home_score = (
         cached_score.get("home_score")
-        if cached_score is not None
-        else None
+        if cached_score is not None else None
     )
-
     cached_away_score = (
         cached_score.get("away_score")
-        if cached_score is not None
-        else None
+        if cached_score is not None else None
+    )
+    cached_status = (
+        cached_score.get("status")
+        if cached_score is not None else None
+    )
+    cached_game_phase = (
+        cached_score.get("game_phase")
+        if cached_score is not None else None
     )
 
-    # Fall back to the old per-date cache if needed
+    # Fall back to the older per-date cache for any missing fields
     date_cache_key = make_cache_key(
         "games",
         version,
@@ -2836,11 +2872,21 @@ async def game_score(game_id: str, request: Request):
 
     cached_games = get_cached(date_cache_key)
 
-    if cached_games is not None and cached_score is None:
+    if cached_games is not None:
         for cached_game in cached_games:
             if str(cached_game.get("game_id")) == str(game_id):
-                cached_home_score = cached_game.get("home_score")
-                cached_away_score = cached_game.get("away_score")
+                if cached_home_score is None:
+                    cached_home_score = cached_game.get("home_score")
+
+                if cached_away_score is None:
+                    cached_away_score = cached_game.get("away_score")
+
+                if cached_status is None:
+                    cached_status = cached_game.get("status")
+
+                if cached_game_phase is None:
+                    cached_game_phase = cached_game.get("game_phase")
+
                 break
 
     # ---------------------------------
@@ -2859,10 +2905,7 @@ async def game_score(game_id: str, request: Request):
                 game_date,
             )
     except Exception as e:
-        print(
-            f"Live score provider failed: {e}",
-            flush=True,
-        )
+        print(f"Live score provider failed: {e}", flush=True)
         score = {}
 
     print(
@@ -2873,6 +2916,7 @@ async def game_score(game_id: str, request: Request):
 
     score = score or {}
 
+    # Provider values take priority; cached values are fallbacks.
     home_score = (
         score.get("home_score")
         if score.get("home_score") is not None
@@ -2885,13 +2929,30 @@ async def game_score(game_id: str, request: Request):
         else cached_away_score
     )
 
+    status = (
+        score.get("status")
+        if score.get("status") is not None
+        else cached_status
+    )
+
+    game_phase = (
+        score.get("game_phase")
+        if score.get("game_phase") is not None
+        else cached_game_phase
+    )
+
     # ---------------------------------
-    # UPDATE DEDICATED LIVE SCORE CACHE
+    # UPDATE LIVE-SCORE CACHE
     # ---------------------------------
 
-    if (
-        score.get("home_score") is not None
-        or score.get("away_score") is not None
+    if any(
+        score.get(field) is not None
+        for field in (
+            "home_score",
+            "away_score",
+            "status",
+            "game_phase",
+        )
     ):
         set_cached(
             score_cache_key,
@@ -2899,10 +2960,24 @@ async def game_score(game_id: str, request: Request):
                 "game_id": int(game_id),
                 "home_score": home_score,
                 "away_score": away_score,
-                "actual_slop": None,
-                "actual_watchability": None,
-                "watchability_percentile": None,
-                "slop_percentile": None,
+                "status": status,
+                "game_phase": game_phase,
+                "actual_slop": (
+                    cached_score.get("actual_slop")
+                    if cached_score is not None else None
+                ),
+                "actual_watchability": (
+                    cached_score.get("actual_watchability")
+                    if cached_score is not None else None
+                ),
+                "watchability_percentile": (
+                    cached_score.get("watchability_percentile")
+                    if cached_score is not None else None
+                ),
+                "slop_percentile": (
+                    cached_score.get("slop_percentile")
+                    if cached_score is not None else None
+                ),
                 "fetched_at": time.time(),
             },
             ttl=86400,
@@ -2913,19 +2988,14 @@ async def game_score(game_id: str, request: Request):
     # ---------------------------------
 
     if cached_games is not None:
-
         for cached_game in cached_games:
-
             if str(cached_game.get("game_id")) == str(game_id):
-
                 cached_game["home_score"] = home_score
                 cached_game["away_score"] = away_score
+                cached_game["status"] = status
+                cached_game["game_phase"] = game_phase
 
-                set_cached(
-                    date_cache_key,
-                    cached_games,
-                )
-
+                set_cached(date_cache_key, cached_games)
                 break
 
     # ---------------------------------
@@ -2942,17 +3012,16 @@ async def game_score(game_id: str, request: Request):
         },
     )
 
-    cached_game = get_cached(game_cache_key)
+    cached_game_detail = get_cached(game_cache_key)
 
-    if cached_game is not None:
+    if cached_game_detail is not None:
+        cached_game_detail["home_score"] = home_score
+        cached_game_detail["away_score"] = away_score
+        cached_game_detail["status"] = status
+        cached_game_detail["game_phase"] = game_phase
 
-        cached_game["home_score"] = home_score
-        cached_game["away_score"] = away_score
+        set_cached(game_cache_key, cached_game_detail)
 
-        set_cached(
-            game_cache_key,
-            cached_game,
-        )
 
     print(
         f"SCORE {game_id}: total took "
@@ -2964,6 +3033,8 @@ async def game_score(game_id: str, request: Request):
         "game_id": int(game_id),
         "home_score": home_score,
         "away_score": away_score,
+        "status": status,
+        "game_phase": game_phase,
         "actual_slop": None,
         "actual_watchability": None,
         "watchability_percentile": None,

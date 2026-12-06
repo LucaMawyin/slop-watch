@@ -2,13 +2,295 @@
 import pandas as pd
 from pathlib import Path
 from pandas.errors import DtypeWarning
-from config.sports import SPORT_CONFIG
 import time
 import warnings
+
+from config.sports import (
+    SPORT_CONFIG,
+    GAME_STATUSES,
+    GAME_PHASES,
+    encode_game_status,
+    encode_game_phase,
+)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
 pd.set_option("display.max_rows", None)
+
+
+def get_game_status(row, league):
+
+    # ---------------------------------
+    # PRESERVE ALREADY-ENCODED STATUSES
+    # ---------------------------------
+
+    existing_status = pd.to_numeric(
+        row.get("status"),
+        errors="coerce",
+    )
+
+    if pd.notna(existing_status):
+        valid_statuses = set(GAME_STATUSES.values())
+
+        if (
+            int(existing_status) in valid_statuses
+            and int(existing_status) != GAME_STATUSES["UNKNOWN"]
+        ):
+            return int(existing_status)
+
+    # ---------------------------------
+    # COLLECT PROVIDER STATUS FIELDS
+    # ---------------------------------
+
+    status_fields = [
+        "status_type_name",
+        "status_type_description",
+        "status_type_state",
+        "game_status",
+        "status",
+    ]
+
+    statuses = []
+
+    for column in status_fields:
+        value = row.get(column)
+
+        if pd.isna(value):
+            continue
+
+        value = str(value).strip().upper()
+
+        if value and value not in ["NAN", "NONE", "-1"]:
+            statuses.append(value)
+
+    raw = " ".join(statuses)
+
+    # ---------------------------------
+    # EXPLICIT STATUS CLASSIFICATION
+    # ---------------------------------
+
+    if "POSTPONED" in raw:
+        status = "POSTPONED"
+
+    elif "CANCEL" in raw:
+        status = "CANCELLED"
+
+    elif "SUSPEND" in raw:
+        status = "SUSPENDED"
+
+    elif league == "mlb" and str(
+        row.get("status_type_completed")
+    ).strip().lower() in ["true", "1"]:
+        status = "FINAL"
+
+    elif any(term in raw for term in [
+        "FINAL",
+        "FULL_TIME",
+        "FULL TIME",
+        "FULL-TIME",
+        "COMPLETED",
+        "FINISHED",
+        "AFTER EXTRA TIME",
+        "AFTER PENALTIES",
+        "STATUS_AET",
+        "STATUS_PEN",
+    ]) or any(value == "FT" for value in statuses):
+        status = "FINAL"
+
+    elif any(term in raw for term in [
+        "IN_PROGRESS",
+        "IN PROGRESS",
+        "LIVE",
+        "HALFTIME",
+        "HALF TIME",
+        "INTERMISSION",
+        "OVERTIME",
+        "EXTRA TIME",
+        "SHOOTOUT",
+    ]):
+        status = "LIVE"
+
+    elif any(term in raw for term in [
+        "SCHEDULED",
+        "NOT_STARTED",
+        "NOT STARTED",
+        "PRE_GAME",
+    ]):
+        status = "SCHEDULED"
+
+    else:
+        status = "UNKNOWN"
+
+    return encode_game_status(status)
+
+
+def get_game_phase(row, league):
+
+    # ---------------------------------
+    # PRESERVE KNOWN ENCODED PHASES
+    # ---------------------------------
+
+    existing_phase = pd.to_numeric(
+        row.get("game_phase"),
+        errors="coerce",
+    )
+
+    if pd.notna(existing_phase):
+        valid_phases = set(GAME_PHASES.values())
+
+        if (
+            int(existing_phase) in valid_phases
+            and int(existing_phase) != GAME_PHASES["UNKNOWN"]
+        ):
+            return int(existing_phase)
+
+    # ---------------------------------
+    # COLLECT PROVIDER DETAILS
+    # ---------------------------------
+
+    phase_fields = [
+        "status_type_alt_detail",
+        "status_type_detail",
+        "status_type_short_detail",
+        "status_detail",
+        "game_status",
+        "status",
+    ]
+
+    details = []
+
+    for column in phase_fields:
+        value = row.get(column)
+
+        if pd.isna(value):
+            continue
+
+        value = str(value).strip().upper()
+
+        if value and value not in ["NAN", "NONE", "-1"]:
+            details.append(value)
+
+    details = " ".join(details)
+
+    # ---------------------------------
+    # EXPLICIT PHASE CLASSIFICATION
+    # ---------------------------------
+
+    if any(term in details for term in [
+        "SHOOTOUT",
+        "FINAL/SO",
+    ]) or details == "SO":
+
+        phase = "SHOOTOUT"
+
+    elif any(term in details for term in [
+        "STATUS_FINAL_PEN",
+        "FINAL/PEN",
+        "PENALTIES",
+    ]):
+
+        phase = "PENALTIES"
+
+    elif any(term in details for term in [
+        "STATUS_FINAL_AET",
+        "FINAL/AET",
+        "EXTRA TIME",
+        "AET",
+    ]):
+
+        phase = "EXTRA_TIME"
+
+    elif any(term in details for term in [
+        "OVERTIME",
+        "FINAL/OT",
+    ]) or details == "OT":
+
+        phase = "OVERTIME"
+
+    elif "HALFTIME" in details or "HALF TIME" in details:
+
+        phase = "HALFTIME"
+
+    elif "INTERMISSION" in details:
+
+        phase = "INTERMISSION"
+
+    elif "REGULATION" in details:
+
+        phase = "REGULATION"
+
+    # ---------------------------------
+    # PERIOD-BASED CLASSIFICATION
+    # ---------------------------------
+
+    else:
+
+        period = pd.to_numeric(
+            row.get("status_period"),
+            errors="coerce",
+        )
+
+        regulation_periods = pd.to_numeric(
+            row.get("format_regulation_periods"),
+            errors="coerce",
+        )
+
+        # Provider fallback when regulation-period metadata is missing.
+        default_regulation_periods = {
+            "nba": 4,
+            "wnba": 4,
+            "nfl": 4,
+            "cfb": 4,
+            "nhl": 3,
+            "pwhl": 3,
+            "mls": 2,
+            "epl": 2,
+            "laliga": 2,
+            "serie_a": 2,
+            "bundesliga": 2,
+            "ligue_1": 2,
+        }
+
+        if pd.isna(regulation_periods):
+            regulation_periods = (
+                default_regulation_periods.get(league)
+            )
+
+        if (
+            pd.notna(period)
+            and pd.notna(regulation_periods)
+            and period > 0
+        ):
+
+            if period > regulation_periods:
+
+                if league in [
+                    "mls",
+                    "epl",
+                    "laliga",
+                    "serie_a",
+                    "bundesliga",
+                    "ligue_1",
+                ]:
+                    phase = "EXTRA_TIME"
+
+                else:
+                    phase = "OVERTIME"
+
+            else:
+                phase = "REGULATION"
+
+        elif "FINAL" in details or "FULL_TIME" in details:
+
+            phase = "REGULATION"
+
+        else:
+
+            phase = "UNKNOWN"
+
+    return encode_game_phase(phase)
+
+
 
 def get_games(
     league="nba", 
@@ -18,6 +300,26 @@ def get_games(
     raw_path = Path(raw_path or SPORT_CONFIG[league]["output"])
 
     df = pd.read_csv(raw_path)
+
+    # ---------------------------------
+    # GAME STATUS AND PHASE
+    # ---------------------------------
+
+    df["status"] = df.apply(
+        lambda row: get_game_status(row, league),
+        axis=1,
+    )
+
+    if league == "mls":
+        print("\n========== MLS GET_GAMES DEBUG ==========")
+        print("Rows loaded:", len(df))
+        print("Statuses after get_game_status:")
+        print(df["status"].value_counts(dropna=False))
+
+    df["game_phase"] = df.apply(
+        lambda row: get_game_phase(row, league),
+        axis=1,
+    )
 
     # ---------------------------------
     # REGULAR VS POSTSEASON
@@ -73,42 +375,19 @@ def get_games(
     # Sort by date
     df = df.sort_values("date").reset_index(drop=True)
 
-    # Filter completed regular season games
-    if league in ["nba", "wnba", "nfl", "cfb", "nhl"]:
-        df = df[
-            df["status_type_name"] == "STATUS_FINAL"
-        ].copy()
+    # ---------------------------------
+    # FILTER COMPLETED GAMES
+    # ---------------------------------
 
-    elif league == "mlb":
-        df = df[
-            df["status_type_completed"] == True
-        ].copy()
+    df = df[
+        df["status"] == encode_game_status("FINAL")
+    ].copy()
 
-    elif league == "pwhl":
-        df = df[
-            df["game_status"].str.startswith("Final", na=False)
-        ].copy()
-
-    elif league in [
-        "mls",
-        "epl",
-        "laliga",
-        "serie_a",
-        "bundesliga",
-        "ligue_1",
-    ]:
-        completed_statuses = [
-            "STATUS_FULL_TIME",
-            "STATUS_FINAL",
-            "STATUS_FINAL_PEN",
-        ]
-
-        df = df[
-            df["status"].isin(completed_statuses)
-        ].copy()
-
-    else:
-        raise ValueError(f"Unsupported league: {league}")
+    if league == "mls":
+        print("Rows after FINAL filter:", len(df))
+        print("Scores before score filtering:")
+        print("Home scores:", df["home_score"].notna().sum())
+        print("Away scores:", df["away_score"].notna().sum())
 
     # Remove duplicates
     df = df.drop_duplicates(
@@ -117,6 +396,10 @@ def get_games(
     )
     
     df = df.dropna(subset=["home_score", "away_score"])
+
+    if league == "mls":
+        print("Rows after score filter:", len(df))
+        print("========================================")
 
     # Reduce dataframe to the columns needed
     columns = [
@@ -135,6 +418,8 @@ def get_games(
         "season_type",
         "is_postseason",
         "season",
+        "status",
+        "game_phase",
     ]
     
     # Team full names
@@ -359,6 +644,20 @@ def get_future_games(prediction_date=None, days_ahead=30, league="nba"):
         return pd.DataFrame()
 
     df = pd.concat(games, ignore_index=True)
+
+    # ---------------------------------
+    # GAME STATUS AND PHASE
+    # ---------------------------------
+
+    df["status"] = df.apply(
+        lambda row: get_game_status(row, league),
+        axis=1,
+    )
+
+    df["game_phase"] = df.apply(
+        lambda row: get_game_phase(row, league),
+        axis=1,
+    )
 
     # ---------------------------------
     # REGULAR VS POSTSEASON

@@ -1,8 +1,6 @@
-from config.sports import SPORT_CONFIG, DATA_RANGE_YEARS
-from pathlib import Path
 import pandas as pd
 import numpy as np
-from datetime import date, timedelta
+from datetime import timedelta
 import os
 import warnings
 from pandas.errors import DtypeWarning
@@ -10,10 +8,163 @@ from pandas.errors import DtypeWarning
 from services.process_league import process_league
 from services.model import train_model
 from services.dataset import get_dataset_paths
+from config.sports import (
+    SPORT_CONFIG,
+    DATA_RANGE_YEARS,
+    GAME_STATUSES,
+    encode_game_status,
+    encode_game_phase,
+)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
 previous_game_days = 10
+
+def normalize_game_status(df, league):
+
+    if league == "pwhl":
+        source_column = "game_status"
+
+    elif league == "mlb":
+        source_column = "status_type_description"
+
+    elif "league" in SPORT_CONFIG[league]:
+        source_column = "status"
+
+    else:
+        source_column = "status_type_name"
+
+    # Do not destroy existing numeric statuses when the
+    # provider-specific source column is unavailable.
+    if source_column not in df.columns:
+        if "status" not in df.columns:
+            df["status"] = GAME_STATUSES["UNKNOWN"]
+        return df
+
+    status_mapping = {
+        "STATUS_SCHEDULED": "SCHEDULED",
+        "STATUS_IN_PROGRESS": "LIVE",
+        "STATUS_FINAL": "FINAL",
+        "STATUS_FINAL_PEN": "FINAL",
+        "STATUS_FULL_TIME": "FINAL",
+        "STATUS_AFTER_EXTRA_TIME": "FINAL",
+        "STATUS_AFTER_PENALTIES": "FINAL",
+        "STATUS_AET": "FINAL",
+        "STATUS_PEN": "FINAL",
+        "STATUS_POSTPONED": "POSTPONED",
+        "STATUS_CANCELED": "CANCELLED",
+        "STATUS_CANCELLED": "CANCELLED",
+        "STATUS_SUSPENDED": "SUSPENDED",
+    }
+
+    valid_statuses = set(GAME_STATUSES.values())
+
+    def normalize_status(row):
+        value = row[source_column]
+
+        if pd.isna(value):
+            return GAME_STATUSES["UNKNOWN"]
+
+        # MLB uses status_type_completed as its completion indicator.
+        if league == "mlb":
+
+            description = str(
+                value
+            ).strip().upper()
+
+            if "POSTPONED" in description:
+                return encode_game_status("POSTPONED")
+
+            if "CANCEL" in description:
+                return encode_game_status("CANCELLED")
+
+            if "SUSPEND" in description:
+                return encode_game_status("SUSPENDED")
+
+            completed = str(
+                row.get("status_type_completed")
+            ).strip().lower()
+
+            if completed in ["true", "1"]:
+                return encode_game_status("FINAL")
+
+        # Preserve already-encoded numeric statuses.
+        numeric_value = pd.to_numeric(
+            value,
+            errors="coerce",
+        )
+
+        if pd.notna(numeric_value):
+            numeric_value = int(numeric_value)
+
+            if numeric_value in valid_statuses:
+                return numeric_value
+
+        value = str(value).strip().upper()
+
+        # Handle exact provider status mappings.
+        normalized = status_mapping.get(value)
+
+        # Handle other final-status variants.
+        if normalized is None:
+            if (
+                value.startswith("STATUS_FINAL")
+                or value in {
+                    "FULL_TIME",
+                    "FULL TIME",
+                    "FULL-TIME",
+                    "FINISHED",
+                    "COMPLETED",
+                    "AFTER EXTRA TIME",
+                    "AFTER PENALTIES",
+                }
+            ):
+                normalized = "FINAL"
+            else:
+                normalized = value
+
+        # PWHL final statuses include overtime and shootout descriptions.
+        if league == "pwhl":
+
+            value = str(value).strip().upper()
+
+            if value.startswith("FINAL"):
+                return encode_game_status("FINAL")
+
+            if (
+                value == "TBD"
+                or "AM" in value
+                or "PM" in value
+            ):
+                return encode_game_status("SCHEDULED")
+
+        return encode_game_status(normalized)
+
+    df["status"] = df.apply(normalize_status, axis=1)
+
+    return df
+
+
+def normalize_game_phase(df, source_column="game_phase"):
+
+    # PWHL embeds phase in game_status field
+    if source_column not in df.columns:
+        if "game_status" in df.columns:
+            df["game_phase"] = (
+                df["game_status"]
+                .apply(encode_game_phase)
+            )
+        else:
+            df["game_phase"] = -1
+
+    else:
+        df["game_phase"] = (
+            df[source_column]
+            .apply(encode_game_phase)
+        )
+
+    return df
+
 
 def normalize_comparison_value(value):
 
@@ -207,6 +358,15 @@ def update_data(
     # Work on a separate copy
     df = old_df.copy()
 
+    # Normalize existing game statuses before numeric conversion.
+    df = normalize_game_status(df, league)
+
+    print(
+        f"{league.upper()}: status counts after normalization:\n"
+        f"{df['status'].value_counts(dropna=False)}",
+        flush=True,
+    )
+
     # Normalize IDs
     for column in ["game_id", "home_id", "away_id"]:
         df[column] = pd.to_numeric(
@@ -308,11 +468,22 @@ def update_data(
                 }
             )
 
+            for column in [
+                "status",
+                "game_phase",
+                "home_score",
+                "away_score",
+                "venue_full_name",
+            ]:
+                if column not in new_games.columns:
+                    new_games[column] = None
+
             new_games = new_games[
                 [
                     "game_id",
                     "date",
                     "status",
+                    "game_phase",
                     "home_name",
                     "home_id",
                     "home_score",
@@ -341,6 +512,18 @@ def update_data(
                     "venue": "venue_full_name",
                 }
             )
+
+            for column in [
+                "game_status",
+                "game_phase",
+                "home_score",
+                "away_score",
+                "venue_full_name",
+                "season_id",
+                "game_type",
+            ]:
+                if column not in new_games.columns:
+                    new_games[column] = None
 
             new_games = new_games[
                 [
@@ -379,6 +562,10 @@ def update_data(
             )
 
         else:
+            
+            if "season_type" not in new_games.columns:
+                new_games["season_type"] = 2
+
             new_games["is_postseason"] = (
                 pd.to_numeric(new_games["season_type"], errors="coerce")
                 .eq(3)
@@ -389,6 +576,19 @@ def update_data(
                 new_games["season_type"],
                 errors="coerce",
             )
+
+        # ---------------------------------
+        # GAME STATUS / PHASE
+        # ---------------------------------
+
+        new_games = normalize_game_status(
+            new_games,
+            league,
+        )
+
+        new_games = normalize_game_phase(
+            new_games,
+        )
 
         # ---------------------------------
         # FULL TEAM NAMES
@@ -426,15 +626,56 @@ def update_data(
         print(f"{league.upper()}: no new games found")
 
     # ---------------------------------
-    # SEASON
+    # ENSURE STANDARDIZED COLUMNS
+    # ---------------------------------
+
+    if "status" not in df.columns:
+        df["status"] = -1
+
+    if "game_phase" not in df.columns:
+        df["game_phase"] = -1
+
+    df["status"] = (
+        pd.to_numeric(df["status"], errors="coerce")
+        .fillna(-1)
+        .astype(int)
+    )
+
+    df["game_phase"] = (
+        pd.to_numeric(df["game_phase"], errors="coerce")
+        .fillna(-1)
+        .astype(int)
+    )
+
+    # ---------------------------------
+    # DATE VALIDATION AND FILTERING
     # ---------------------------------
 
     df["date"] = pd.to_datetime(
         df["date"],
         format="mixed",
         utc=True,
-        errors="coerce"
+        errors="coerce",
     )
+
+    print(
+        f"{league.upper()}: rows before date filtering: {len(df)}",
+        flush=True,
+    )
+
+    invalid_dates = df["date"].isna().sum()
+
+    print(
+        f"{league.upper()}: invalid dates: {invalid_dates}",
+        flush=True,
+    )
+
+    if len(df) > 0:
+        print(
+            f"{league.upper()}: date range before filtering: "
+            f"{df['date'].min()} to {df['date'].max()}",
+            flush=True,
+        )
 
     # Sort games chronologically
     df = df.sort_values("date").reset_index(drop=True)
@@ -444,30 +685,24 @@ def update_data(
         df["date"].diff() > pd.Timedelta(days=30)
     )
 
-    # Identify each season
     season_number = season_break.cumsum()
 
-    # Get the year of the first game in each season
     season_start_year = (
         df.groupby(season_number)["date"]
         .transform("min")
         .dt.year
     )
 
-    # Season is labeled by the ending year
     df["season"] = (
         season_start_year + 1
     ).astype(str)
 
-    # Cutoff date for removing games
     cutoff_date = (
         pd.Timestamp.now(tz="UTC")
         - pd.DateOffset(years=DATA_RANGE_YEARS)
     )
 
     df["_date"] = df["date"]
-
-    df = df.dropna(subset=["_date"])
 
     before_count = len(df)
 
@@ -478,6 +713,19 @@ def update_data(
     removed_count = before_count - len(df)
 
     df = df.drop(columns="_date")
+
+    print(
+        f"{league.upper()}: rows after date filtering: {len(df)} "
+        f"(removed {removed_count})",
+        flush=True,
+    )
+
+    if df.empty:
+        raise RuntimeError(
+            f"{league.upper()}: date filtering removed every game. "
+            f"Cutoff: {cutoff_date}. "
+            f"Invalid dates before filtering: {invalid_dates}"
+        )
 
     df = df.drop_duplicates(
         subset="game_id",
@@ -499,6 +747,40 @@ def update_data(
         .astype(int)
     )
 
+    # ---------------------------------
+    # VALIDATE BEFORE WRITING
+    # ---------------------------------
+
+    if df.empty:
+        raise RuntimeError(
+            f"{league.upper()}: refusing to write an empty raw dataset"
+        )
+
+    required_columns = [
+        "game_id",
+        "date",
+        "home_name",
+        "away_name",
+        "season_type",
+    ]
+
+    missing_columns = [
+        column
+        for column in required_columns
+        if column not in df.columns
+    ]
+
+    if missing_columns:
+        raise RuntimeError(
+            f"{league.upper()}: raw dataset missing columns: "
+            f"{missing_columns}"
+        )
+
+    if df["game_id"].isna().any():
+        raise RuntimeError(
+            f"{league.upper()}: raw dataset contains missing game IDs"
+        )
+
     # Write target raw dataset
     temp_path = target_raw_path.with_suffix(".tmp")
     df.to_csv(temp_path, index=False)
@@ -509,6 +791,35 @@ def update_data(
         league,
         raw_path=target_raw_path,
         output_path=target_processed_path,
+    )
+
+    # Validate processed output
+    if not target_processed_path.exists():
+        raise RuntimeError(
+            f"{league.upper()}: processed dataset was not created"
+        )
+
+    if target_processed_path.stat().st_size == 0:
+        raise RuntimeError(
+            f"{league.upper()}: processed dataset is empty"
+        )
+
+    processed_df = pd.read_csv(target_processed_path)
+
+    if processed_df.empty:
+        raise RuntimeError(
+            f"{league.upper()}: processed dataset contains zero rows"
+        )
+
+    if "season_type" not in processed_df.columns:
+        raise RuntimeError(
+            f"{league.upper()}: processed dataset missing season_type"
+        )
+
+    print(
+        f"{league.upper()}: raw rows={len(df)}, "
+        f"processed rows={len(processed_df)}",
+        flush=True,
     )
 
     # Compare candidate against active
@@ -533,15 +844,24 @@ def update_all_data(
     changes = {}
 
     for league in SPORT_CONFIG:
+
         print(f"\n{'=' * 50}")
         print(f"Updating {league.upper()} data")
-        print(f"{'=' * 50}")
+        print(f"{'=' * 50}", flush=True)
 
-        changes[league] = update_data(
-            league,
-            source_slot=source_slot,
-            target_slot=target_slot,
-        )
+        try:
+            changes[league] = update_data(
+                league,
+                source_slot=source_slot,
+                target_slot=target_slot,
+            )
+
+        except Exception as e:
+            print(
+                f"{league.upper()}: UPDATE FAILED: {e}",
+                flush=True,
+            )
+            raise
 
     return changes
 

@@ -10,7 +10,7 @@ import { getLocalDate } from "@/lib/getLocalDate";
 import { getSlopBadge } from "@/lib/getSlopBadge";
 import { leagues } from "@/lib/leagues";
 import { slugify } from "@/lib/slugify";
-import { Game, LiveScore } from "@/lib/types";
+import { Game, GAME_PHASES, GAME_STATUSES, LiveScore } from "@/lib/types";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -335,8 +335,84 @@ export default function PreviewPage({ params }: Props) {
         ? getHeatColour(1 - watchability)
         : undefined;
 
-    const isFinal = game.actual_slop != null;
-    const isLive = !isFinal && new Date(game.date).getTime() <= now;
+    const isFinal =
+        game.status === GAME_STATUSES.FINAL ||
+        game.actual_slop != null;
+
+    const isLive =
+        game.status === GAME_STATUSES.LIVE &&
+        !isFinal &&
+        new Date(game.date).getTime() <= now;
+
+    const getStatusBadgeLabel = () => {
+        const status = isFinal
+            ? GAME_STATUSES.FINAL
+            : game.status;
+
+        const phase = game.game_phase;
+
+        if (status === GAME_STATUSES.FINAL) {
+            switch (phase) {
+                case GAME_PHASES.OVERTIME:
+                    return "FINAL OT";
+
+                case GAME_PHASES.SHOOTOUT:
+                    return "FINAL SO";
+
+                case GAME_PHASES.EXTRA_TIME:
+                    return "FINAL AET";
+
+                case GAME_PHASES.PENALTIES:
+                    return "FINAL PEN";
+
+                default:
+                    return "FINAL";
+            }
+        }
+
+        switch (status) {
+            case GAME_STATUSES.SCHEDULED:
+                return "SCHEDULED";
+
+            case GAME_STATUSES.LIVE:
+                switch (phase) {
+                    case GAME_PHASES.OVERTIME:
+                        return "LIVE OT";
+
+                    case GAME_PHASES.EXTRA_TIME:
+                        return "LIVE ET";
+
+                    case GAME_PHASES.SHOOTOUT:
+                        return "LIVE SO";
+
+                    case GAME_PHASES.PENALTIES:
+                        return "LIVE PEN";
+
+                    case GAME_PHASES.HALFTIME:
+                        return "HALFTIME";
+
+                    case GAME_PHASES.INTERMISSION:
+                        return "INTERMISSION";
+
+                    default:
+                        return "LIVE";
+                }
+
+            case GAME_STATUSES.POSTPONED:
+                return "POSTPONED";
+
+            case GAME_STATUSES.CANCELLED:
+                return "CANCELLED";
+
+            case GAME_STATUSES.SUSPENDED:
+                return "SUSPENDED";
+
+            default:
+                return null;
+        }
+    };
+
+    const statusBadgeLabel = getStatusBadgeLabel();
 
     return (
         <main className="w-full p-6 text-white">
@@ -461,12 +537,24 @@ export default function PreviewPage({ params }: Props) {
                                         )
                                     ) ? (
                                         <>
-                                            {game.actual_slop === null && (
-                                                <div className="mb-1 flex items-center justify-center text-xs font-semibold text-green-400">
-                                                    <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-green-400" />
-                                                    LIVE
-                                                </div>
-                                            )}
+                                            <Badge
+                                                title={statusBadgeLabel ?? "LIVE"}
+                                                x={3}
+                                                y={1}
+                                                className="mb-1 border-none w-fit"
+                                                bgColour={isFinal ? "bg-sky-950" : "bg-green-950"}
+                                                textColour={isFinal ? "text-sky-400" : "text-green-400"}
+                                            >
+                                                {isLive && (
+                                                    <span className="
+                                                        h-1.5
+                                                        w-1.5
+                                                        animate-pulse
+                                                        rounded-full
+                                                        bg-green-400
+                                                    " />
+                                                )}
+                                            </Badge>
                                             <div className="
                                                 flex
                                                 flex-col
@@ -476,16 +564,6 @@ export default function PreviewPage({ params }: Props) {
                                                 font-bold 
                                                 text-white
                                             ">
-                                                {isFinal && (
-                                                    <Badge
-                                                        title={"FINAL"}
-                                                        x={3}
-                                                        y={1}
-                                                        className="border-none w-fit"
-                                                        bgColour={"bg-sky-950"}
-                                                        textColour={"text-sky-400"}
-                                                    />                                                
-                                                )}
 
                                                 {game.home_score} - {game.away_score}
                                             </div>
@@ -550,22 +628,24 @@ export default function PreviewPage({ params }: Props) {
                             w-full
                             gap-4
                         ">
-                            {isLive && (
+                            {(isLive || isFinal) && (
                                 <Badge
-                                    title={isFinal ? "FINAL" : "LIVE"}
+                                    title={statusBadgeLabel ?? "LIVE"}
                                     x={3}
                                     y={1}
                                     className="border-none w-fit self-center"
-                                    bgColour={"bg-green-950"}
-                                    textColour={"text-green-400"}
+                                    bgColour={isFinal ? "bg-sky-950" : "bg-green-950"}
+                                    textColour={isFinal ? "text-sky-400" : "text-green-400"}
                                 >
-                                    <span className="
-                                        h-1.5
-                                        w-1.5
-                                        animate-pulse
-                                        rounded-full
-                                        bg-green-400
-                                    " />
+                                    {isLive && (
+                                        <span className="
+                                            h-1.5
+                                            w-1.5
+                                            animate-pulse
+                                            rounded-full
+                                            bg-green-400
+                                        " />
+                                    )}
                                 </Badge>
                             )}
 
@@ -585,18 +665,7 @@ export default function PreviewPage({ params }: Props) {
                                 <div className="w-0 flex-1 text-center">
                                     {game.home_score}
                                 </div>
-                                {isFinal ? (
-                                    <Badge
-                                        title={"FINAL"}
-                                        x={3}
-                                        y={1}
-                                        className="border-none w-fit mt-1"
-                                        bgColour={"bg-sky-950"}
-                                        textColour={"text-sky-400"}
-                                    />                                                
-                                ) : (
-                                    <div>-</div>
-                                )}
+                                <div>-</div>
                                 <div className="w-0 flex-1 text-center">
                                     {game.away_score}
                                 </div>   

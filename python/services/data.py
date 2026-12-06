@@ -4,13 +4,59 @@ import pandas as pd
 from pandas.errors import DtypeWarning
 import warnings
 import os
-from config.sports import SPORT_CONFIG, SPORT_LEAGUES, DATA_RANGE_YEARS
+from config.sports import (
+    SPORT_CONFIG,
+    DATA_RANGE_YEARS,
+)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
 # 5 years of data
 END_DATE = date.today()
 START_DATE = END_DATE - timedelta(days=DATA_RANGE_YEARS * 365)
+
+def normalize_game_status(df):
+
+    source_columns = [
+        "status",
+        "game_status",
+        "status_type_name",
+    ]
+
+    source_column = next(
+        (col for col in source_columns if col in df.columns),
+        None
+    )
+
+    if source_column is None:
+        df["status"] = None
+    else:
+        df["status"] = df[source_column]
+
+    return df
+
+
+def normalize_game_phase(df):
+
+    source_columns = [
+        "game_phase",
+        "status_type_detail",
+        "status_type_short_detail",
+        "status_detail",
+        "period",
+    ]
+
+    source_column = next(
+        (col for col in source_columns if col in df.columns),
+        None
+    )
+
+    if source_column is None:
+        df["game_phase"] = None
+    else:
+        df["game_phase"] = df[source_column]
+
+    return df
 
 def collect_games(sport):
     config = SPORT_CONFIG[sport]
@@ -122,6 +168,13 @@ def collect_games(sport):
         subset="game_id",
         keep="first"
     )
+
+    # ---------------------------------
+    # GAME STATUS AND PHASE
+    # ---------------------------------
+
+    all_games = normalize_game_status(all_games)
+    all_games = normalize_game_phase(all_games)
 
     all_games["date"] = pd.to_datetime(
         all_games["date"],

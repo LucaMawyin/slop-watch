@@ -1,6 +1,35 @@
 import { NotificationStatus } from "@/components/NotificationBubble";
 
+export const GAME_STATUSES = {
+    UNKNOWN: -1,
+    SCHEDULED: 0,
+    LIVE: 1,
+    FINAL: 2,
+    POSTPONED: 3,
+    CANCELLED: 4,
+    SUSPENDED: 5,
+} as const;
+
+export const GAME_PHASES = {
+    UNKNOWN: -1,
+    NOT_STARTED: 0,
+    REGULATION: 1,
+    OVERTIME: 2,
+    EXTRA_TIME: 3,
+    SHOOTOUT: 4,
+    PENALTIES: 5,
+    HALFTIME: 6,
+    INTERMISSION: 7,
+} as const;
+
+export type GameStatus =
+    typeof GAME_STATUSES[keyof typeof GAME_STATUSES];
+
+export type GamePhase =
+    typeof GAME_PHASES[keyof typeof GAME_PHASES];
+
 export type Game = {
+
     // Game information
     game_id: string;
     league: string;
@@ -24,6 +53,10 @@ export type Game = {
     season_type: number;
     is_postseason: number;
     season: string;
+
+    // Status
+    status: GameStatus;
+    game_phase: GamePhase;
 
     // Score
     home_score: number | null;
@@ -114,6 +147,10 @@ export type Game = {
 export type TeamGame = {
     game_id: string;
     date: string;
+
+    status: GameStatus;
+    game_phase: GamePhase;
+
     home_name: string;
     home_full_name: string;
     away_name: string;
@@ -158,6 +195,10 @@ export type LiveScore = {
     game_id: number;
     home_score: number | null;
     away_score: number | null;
+
+    status: GameStatus;
+    game_phase: GamePhase;
+
     actual_slop: number | null;
     actual_watchability: number | null;
     watchability_percentile: number | null;

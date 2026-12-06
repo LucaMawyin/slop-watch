@@ -1,11 +1,39 @@
 import numpy as np
 import pandas as pd
-from services.games_old import get_games, get_performance
-from config.sports import SPORT_CONFIG
 from pandas.errors import DtypeWarning
 import warnings
 
+from services.games_old import get_games, get_performance
+from config.sports import (
+    SPORT_CONFIG,
+    GAME_PHASES,
+)
+
 warnings.filterwarnings("ignore", category=DtypeWarning)
+
+PHASE_WATCHABILITY_BOOSTS = {
+    GAME_PHASES["UNKNOWN"]: 0.00,
+    GAME_PHASES["NOT_STARTED"]: 0.00,
+    GAME_PHASES["REGULATION"]: 0.00,
+    GAME_PHASES["OVERTIME"]: 0.05,
+    GAME_PHASES["EXTRA_TIME"]: 0.05,
+    GAME_PHASES["SHOOTOUT"]: 0.07,
+    GAME_PHASES["PENALTIES"]: 0.07,
+    GAME_PHASES["HALFTIME"]: 0.00,
+    GAME_PHASES["INTERMISSION"]: 0.00,
+}
+
+PHASE_SLOP_BOOSTS = {
+    GAME_PHASES["UNKNOWN"]: 0.00,
+    GAME_PHASES["NOT_STARTED"]: 0.00,
+    GAME_PHASES["REGULATION"]: 0.00,
+    GAME_PHASES["OVERTIME"]: 0.05,
+    GAME_PHASES["EXTRA_TIME"]: 0.05,
+    GAME_PHASES["SHOOTOUT"]: 0.07,
+    GAME_PHASES["PENALTIES"]: 0.07,
+    GAME_PHASES["HALFTIME"]: 0.00,
+    GAME_PHASES["INTERMISSION"]: 0.00,
+}
 
 def normalize_badness(value, min_value, max_value):
     normalized = (
@@ -543,15 +571,38 @@ def get_slop(league="nba", raw_path=None):
         0.0
     )
 
+    # ---------------------------------
+    # GAME PHASE WATCHABILITY
+    # ---------------------------------
+
+    if "game_phase" not in games.columns:
+        games["game_phase"] = GAME_PHASES["UNKNOWN"]
+
+    games["game_phase"] = pd.to_numeric(
+        games["game_phase"],
+        errors="coerce"
+    ).fillna(GAME_PHASES["UNKNOWN"]).astype(int)
+
+    games["phase_watchability_boost"] = (
+        games["game_phase"]
+        .map(PHASE_WATCHABILITY_BOOSTS)
+        .fillna(0.0)
+    )
+
+    # ---------------------------------
+    # ACTUAL WATCHABILITY
+    # ---------------------------------
+
     games["actual_watchability"] = (
         games["competitiveness_weight"] * games["competitiveness"] +
         games["scoring_weight"] * games["scoring_entertainment"] +
         games["team_quality_weight"] * games["team_quality"] +
-        playoff_watchability_boost
+        playoff_watchability_boost +
+        games["phase_watchability_boost"]
     ).clip(0, 1)
 
     # ---------------------------------
-    # ACTUAL SLOP
+    # BASE ACTUAL SLOP
     # ---------------------------------
 
     games["scoring_weight"] = (
@@ -563,21 +614,45 @@ def get_slop(league="nba", raw_path=None):
     )
 
     games["team_weight"] = (
-        1 
+        1
         - games["scoring_weight"]
         - games["uncompetitiveness_weight"]
     )
 
-    games["actual_slop"] = (
-        games["team_weight"] * 
-        games["team_badness"] 
+    games["base_slop"] = (
+        games["team_weight"] *
+        games["team_badness"]
         +
-        games["scoring_weight"] * 
+        games["scoring_weight"] *
         games["scoring_badness"]
         +
-        games["uncompetitiveness_weight"] * 
+        games["uncompetitiveness_weight"] *
         games["uncompetitiveness"]
     )
+
+    # ---------------------------------
+    # PHASE SLOP
+    # ---------------------------------
+
+    games["phase_slop_weight"] = (
+        games["game_phase"]
+        .map(PHASE_SLOP_BOOSTS)
+        .fillna(0.0)
+    )
+
+    games["phase_slop_boost"] = (
+        games["base_slop"] *
+        games["phase_slop_weight"]
+    )
+
+    # ---------------------------------
+    # FINAL ACTUAL SLOP
+    # ---------------------------------
+
+    games["actual_slop"] = (
+        games["base_slop"] +
+        games["phase_slop_boost"]
+    ).clip(0, 1)
 
     # ---------------------------------
     # PERCENTILES

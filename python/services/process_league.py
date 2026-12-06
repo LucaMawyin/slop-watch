@@ -25,6 +25,37 @@ def process_league(league, raw_path=None, output_path=None):
         raw_path=raw_path,
     )
 
+    # ---------------------------------
+    # VALIDATE PROCESSING OUTPUT
+    # ---------------------------------
+
+    if games is None:
+        raise RuntimeError(
+            f"{league.upper()}: get_slop() returned None"
+        )
+
+    if games.empty:
+        raise RuntimeError(
+            f"{league.upper()}: get_slop() returned zero games. "
+            "Refusing to overwrite the processed dataset."
+        )
+
+    required_columns = [
+        "game_id",
+        "season_type",
+    ]
+
+    missing_columns = [
+        column for column in required_columns
+        if column not in games.columns
+    ]
+
+    if missing_columns:
+        raise RuntimeError(
+            f"{league.upper()}: processed data missing columns: "
+            f"{missing_columns}"
+        )
+
     # Remove duplicate games
     games["game_id"] = (
         games["game_id"]
@@ -32,12 +63,25 @@ def process_league(league, raw_path=None, output_path=None):
         .str.strip()
     )
 
+    if games["game_id"].isna().any() or games["game_id"].eq("").any():
+        raise RuntimeError(
+            f"{league.upper()}: processed data contains invalid game IDs"
+        )
+
     games = games.drop_duplicates(
         subset="game_id",
         keep="last"
     ).reset_index(drop=True)
 
-    # Atomically replace the specified processed dataset
+    if games.empty:
+        raise RuntimeError(
+            f"{league.upper()}: no games remain after deduplication"
+        )
+
+    # ---------------------------------
+    # ATOMICALLY REPLACE PROCESSED DATA
+    # ---------------------------------
+    
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     temp_path = output_path.with_name(
@@ -46,12 +90,23 @@ def process_league(league, raw_path=None, output_path=None):
 
     try:
         games.to_csv(temp_path, index=False)
+
+        # Verify temporary output before replacing existing dataset
+        if not temp_path.exists() or temp_path.stat().st_size == 0:
+            raise RuntimeError(
+                f"{league.upper()}: temporary processed CSV is empty"
+            )
+
         os.replace(temp_path, output_path)
+
     finally:
         if temp_path.exists():
             temp_path.unlink()
 
-    print(f"Processed {league}: {len(games)} games")
+    print(
+        f"Processed {league.upper()}: {len(games)} games",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

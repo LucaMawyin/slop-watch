@@ -1,6 +1,6 @@
 "use client";
 
-import { Game } from "@/lib/types";
+import { Game, GAME_PHASES, GAME_STATUSES } from "@/lib/types";
 import Link from "next/link";
 import Badge from "@/components/Badge";
 import ProgressCircle from "@/components/ProgressCircle";
@@ -55,13 +55,89 @@ export default function FeaturedGameCard({
         (item) => item.id === game.league
     )?.name;
 
-    const isFinal = game.actual_slop != null;
-    const isLive =
+    const isFinal =
+        game.status === GAME_STATUSES.FINAL ||
+        game.actual_slop != null;
+        
+    const isLive = (
+        game.status === GAME_STATUSES.LIVE &&
         !isFinal &&
-        new Date(game.date).getTime() <= now;
+        new Date(game.date).getTime() <= now        
+    );
 
     const showScores =
-        new Date(game.date).getTime() <= now;
+        new Date(game.date).getTime() <= now || 
+        isLive ||
+        isFinal;
+
+    const getStatusBadgeLabel = () => {
+        const status = isFinal
+            ? GAME_STATUSES.FINAL
+            : game.status;
+        const phase = game.game_phase;
+
+        if (status === GAME_STATUSES.FINAL) {
+            switch (phase) {
+                case GAME_PHASES.OVERTIME:
+                    return "FINAL OT";
+
+                case GAME_PHASES.SHOOTOUT:
+                    return "FINAL SO";
+
+                case GAME_PHASES.EXTRA_TIME:
+                    return "FINAL AET";
+
+                case GAME_PHASES.PENALTIES:
+                    return "FINAL PEN";
+
+                default:
+                    return "FINAL";
+            }
+        }
+
+        switch (status) {
+            case GAME_STATUSES.SCHEDULED:
+                return "SCHEDULED";
+
+            case GAME_STATUSES.LIVE:
+                switch (phase) {
+                    case GAME_PHASES.OVERTIME:
+                        return "LIVE OT";
+
+                    case GAME_PHASES.EXTRA_TIME:
+                        return "LIVE ET";
+
+                    case GAME_PHASES.SHOOTOUT:
+                        return "LIVE SO";
+
+                    case GAME_PHASES.PENALTIES:
+                        return "LIVE PEN";
+
+                    case GAME_PHASES.HALFTIME:
+                        return "HALFTIME";
+
+                    case GAME_PHASES.INTERMISSION:
+                        return "INTERMISSION";
+
+                    default:
+                        return "LIVE";
+                }
+
+            case GAME_STATUSES.POSTPONED:
+                return "POSTPONED";
+
+            case GAME_STATUSES.CANCELLED:
+                return "CANCELLED";
+
+            case GAME_STATUSES.SUSPENDED:
+                return "SUSPENDED";
+
+            default:
+                return null;
+        }
+    };
+
+    const statusBadgeLabel = getStatusBadgeLabel();
 
     const gameUrl = `/${game.league}/preview/${game.game_id}?date=${getLocalDate(game.date)}`;
 
@@ -106,26 +182,32 @@ export default function FeaturedGameCard({
                     })}
                 </div>
 
-                {(isLive || isFinal) ? (  
+                {statusBadgeLabel ? (
                     <Badge
-                        title={isFinal ? "FINAL" : "LIVE"}
+                        title={statusBadgeLabel}
                         x={2}
                         y={0.5}
                         className="rounded-md"
                         bgColour={
-                            isFinal
-                                ? "bg-sky-950"
-                                : "bg-green-950"
+                            isLive
+                                ? "bg-green-950"
+                                : isFinal
+                                    ? "bg-sky-950"
+                                    : "bg-zinc-800"
                         }
                         textColour={
-                            isFinal
-                                ? "text-sky-400"
-                                : "text-green-400"
+                            isLive
+                                ? "text-green-400"
+                                : isFinal
+                                    ? "text-sky-400"
+                                    : "text-zinc-300"
                         }
                         borderColour={
-                            isFinal
-                                ? "border-sky-800"
-                                : "border-green-800"
+                            isLive
+                                ? "border-green-800"
+                                : isFinal
+                                    ? "border-sky-800"
+                                    : "border-zinc-700"
                         }
                     >
                         {isLive && (

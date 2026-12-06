@@ -9,7 +9,7 @@ import { getHeatColour } from "@/lib/getHeatColour";
 import { getLocalDate } from "@/lib/getLocalDate";
 import { leagues } from "@/lib/leagues";
 import { slugify, unslugify } from "@/lib/slugify";
-import { Game, Team } from "@/lib/types";
+import { Game, GAME_PHASES, GAME_STATUSES, Team } from "@/lib/types";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -21,6 +21,85 @@ type Props = {
         team: string;
     }>;
 };
+
+function getStatusBadge(game: Game) {
+    const isFinal =
+        game.status === GAME_STATUSES.FINAL ||
+        game.actual_slop != null;
+
+    const isLive =
+        game.status === GAME_STATUSES.LIVE &&
+        !isFinal;
+
+    const status = isFinal
+        ? GAME_STATUSES.FINAL
+        : game.status;
+
+    const phase = game.game_phase;
+
+    let title: string | null = null;
+
+    if (status === GAME_STATUSES.FINAL) {
+        switch (phase) {
+            case GAME_PHASES.OVERTIME:
+                title = "FINAL OT";
+                break;
+            case GAME_PHASES.SHOOTOUT:
+                title = "FINAL SO";
+                break;
+            case GAME_PHASES.EXTRA_TIME:
+                title = "FINAL AET";
+                break;
+            case GAME_PHASES.PENALTIES:
+                title = "FINAL PEN";
+                break;
+            default:
+                title = "FINAL";
+        }
+    } else if (status === GAME_STATUSES.LIVE) {
+        switch (phase) {
+            case GAME_PHASES.OVERTIME:
+                title = "LIVE OT";
+                break;
+            case GAME_PHASES.EXTRA_TIME:
+                title = "LIVE ET";
+                break;
+            case GAME_PHASES.SHOOTOUT:
+                title = "LIVE SO";
+                break;
+            case GAME_PHASES.PENALTIES:
+                title = "LIVE PEN";
+                break;
+            case GAME_PHASES.HALFTIME:
+                title = "HALFTIME";
+                break;
+            case GAME_PHASES.INTERMISSION:
+                title = "INTERMISSION";
+                break;
+            default:
+                title = "LIVE";
+        }
+    } else {
+        switch (status) {
+            case GAME_STATUSES.SCHEDULED:
+                title = "SCHEDULED";
+                break;
+            case GAME_STATUSES.POSTPONED:
+                title = "POSTPONED";
+                break;
+            case GAME_STATUSES.CANCELLED:
+                title = "CANCELLED";
+                break;
+            case GAME_STATUSES.SUSPENDED:
+                title = "SUSPENDED";
+                break;
+        }
+    }
+
+    return title
+        ? { title, isFinal, isLive }
+        : null;
+}
 
 function GameHeader(props : {
     game: Game,

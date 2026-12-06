@@ -1,10 +1,124 @@
 import pandas as pd
 from pandas.errors import DtypeWarning
-from config.sports import SPORT_CONFIG, DATA_RANGE_YEARS
 import time
 import warnings
 
+from config.sports import (
+    SPORT_CONFIG,
+    DATA_RANGE_YEARS,
+    encode_game_status,
+    encode_game_phase,
+)
+
 warnings.filterwarnings("ignore", category=DtypeWarning)
+
+
+def get_game_status(row, league):
+
+    # ESPN leagues
+    if league in ["nba", "wnba", "nfl", "cfb", "nhl"]:
+
+        raw = str(row.get("status_type_name", "")).upper()
+
+    # MLB
+    elif league == "mlb":
+
+        completed = row.get("status_type_completed")
+
+        if pd.notna(completed) and str(completed).strip().lower() in [
+            "true", "1"
+        ]:
+            return encode_game_status("FINAL")
+
+        raw = str(row.get("status_type_name", "")).upper()
+
+    # PWHL
+    elif league == "pwhl":
+
+        raw = str(row.get("game_status", "")).upper()
+
+    # Soccer
+    else:
+
+        raw = str(row.get("status", "")).upper()
+
+    if any(term in raw for term in ["POSTPONED"]):
+        status = "POSTPONED"
+
+    elif any(term in raw for term in ["CANCEL"]):
+        status = "CANCELLED"
+
+    elif any(term in raw for term in ["SUSPEND"]):
+        status = "SUSPENDED"
+
+    elif any(term in raw for term in [
+        "FINAL",
+        "FULL_TIME",
+        "STATUS_FULL_TIME",
+    ]):
+        status = "FINAL"
+
+    elif any(term in raw for term in [
+        "IN_PROGRESS",
+        "IN PROGRESS",
+        "LIVE",
+        "STATUS_FIRST_HALF",
+        "STATUS_SECOND_HALF",
+        "STATUS_HALFTIME",
+    ]):
+        status = "LIVE"
+
+    elif any(term in raw for term in [
+        "SCHEDULED",
+        "NOT_STARTED",
+        "STATUS_SCHEDULED",
+    ]):
+        status = "SCHEDULED"
+
+    else:
+        status = "UNKNOWN"
+
+    return encode_game_status(status)
+
+
+def get_game_phase(row):
+
+    phase_fields = [
+        "status_type_detail",
+        "status_type_short_detail",
+        "status_detail",
+        "game_status",
+        "status",
+    ]
+
+    details = " ".join(
+        str(row.get(column, ""))
+        for column in phase_fields
+        if pd.notna(row.get(column))
+    ).upper()
+
+    if "SHOOTOUT" in details or "FINAL/SO" in details:
+        phase = "SHOOTOUT"
+
+    elif "PENALT" in details or "FINAL/PEN" in details:
+        phase = "PENALTIES"
+
+    elif "EXTRA TIME" in details or "AET" in details:
+        phase = "EXTRA_TIME"
+
+    elif "OVERTIME" in details or "/OT" in details:
+        phase = "OVERTIME"
+
+    elif "HALFTIME" in details or "HALF TIME" in details:
+        phase = "HALFTIME"
+
+    elif "INTERMISSION" in details:
+        phase = "INTERMISSION"
+
+    else:
+        phase = "UNKNOWN"
+
+    return encode_game_phase(phase)
 
 
 def get_games(
@@ -91,6 +205,30 @@ def get_games(
 
     else:
         processed_games = pd.DataFrame()
+
+    # ---------------------------------
+    # ENSURE STANDARDIZED STATUS COLUMNS
+    # ---------------------------------
+
+    if not processed_games.empty:
+
+        if "status" not in processed_games.columns:
+            processed_games["status"] = encode_game_status("FINAL")
+
+        else:
+            processed_games["status"] = (
+                processed_games["status"]
+                .fillna(encode_game_status("FINAL"))
+            )
+
+        if "game_phase" not in processed_games.columns:
+            processed_games["game_phase"] = encode_game_phase("UNKNOWN")
+
+        else:
+            processed_games["game_phase"] = (
+                processed_games["game_phase"]
+                .fillna(encode_game_phase("UNKNOWN"))
+            )
 
     # ---------------------------------
     # FETCH MISSING GAMES FROM API
@@ -292,6 +430,20 @@ def get_games(
             subset="game_id",
             keep="last"
         ).copy()
+
+        # ---------------------------------
+        # NORMALIZE GAME STATUS AND PHASE
+        # ---------------------------------
+
+        fetched_games["status"] = fetched_games.apply(
+            lambda row: get_game_status(row, league),
+            axis=1,
+        )
+
+        fetched_games["game_phase"] = fetched_games.apply(
+            get_game_phase,
+            axis=1,
+        )
 
     else:
         fetched_games = pd.DataFrame()

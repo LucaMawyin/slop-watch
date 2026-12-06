@@ -63,6 +63,94 @@ from sportsdataverse.soccer.seriea import espn_seriea_summary
 from sportsdataverse.soccer.bundesliga import espn_bundesliga_summary
 from sportsdataverse.soccer.ligue1 import espn_ligue1_summary
 
+GAME_STATUSES = {
+    "UNKNOWN": -1,
+    "SCHEDULED": 0,
+    "LIVE": 1,
+    "FINAL": 2,
+    "POSTPONED": 3,
+    "CANCELLED": 4,
+    "SUSPENDED": 5,
+}
+
+GAME_PHASES = {
+    "UNKNOWN": -1,
+    "NOT_STARTED": 0,
+    "REGULATION": 1,
+    "OVERTIME": 2,
+    "EXTRA_TIME": 3,
+    "SHOOTOUT": 4,
+    "PENALTIES": 5,
+    "HALFTIME": 6,
+    "INTERMISSION": 7,
+}
+
+def encode_game_status(status):
+    if status is None:
+        return GAME_STATUSES["UNKNOWN"]
+
+    status = str(status).strip().upper()
+
+    # Exact matches
+    if status in GAME_STATUSES:
+        return GAME_STATUSES[status]
+
+    # Provider-specific descriptions, including PWHL
+    if status.startswith("FINAL"):
+        return GAME_STATUSES["FINAL"]
+
+    if status.startswith(("IN PROGRESS", "IN-PROGRESS", "LIVE")):
+        return GAME_STATUSES["LIVE"]
+
+    if status.startswith("SCHEDULED"):
+        return GAME_STATUSES["SCHEDULED"]
+
+    if status.startswith("POSTPONED"):
+        return GAME_STATUSES["POSTPONED"]
+
+    if status.startswith(("CANCELLED", "CANCELED")):
+        return GAME_STATUSES["CANCELLED"]
+
+    if status.startswith("SUSPENDED"):
+        return GAME_STATUSES["SUSPENDED"]
+
+    return GAME_STATUSES["UNKNOWN"]
+
+
+def encode_game_phase(phase):
+    if phase is None:
+        return GAME_PHASES["UNKNOWN"]
+
+    phase = str(phase).strip().upper()
+
+    # Exact matches
+    if phase in GAME_PHASES:
+        return GAME_PHASES[phase]
+
+    # Overtime descriptions, including "Final 1st OT"
+    if "OVERTIME" in phase or " OT" in phase or phase.endswith("OT"):
+        return GAME_PHASES["OVERTIME"]
+
+    if "SHOOTOUT" in phase:
+        return GAME_PHASES["SHOOTOUT"]
+
+    if "PENALTIES" in phase or "PENALTY" in phase:
+        return GAME_PHASES["PENALTIES"]
+
+    if "EXTRA TIME" in phase:
+        return GAME_PHASES["EXTRA_TIME"]
+
+    if "HALFTIME" in phase:
+        return GAME_PHASES["HALFTIME"]
+
+    if "INTERMISSION" in phase:
+        return GAME_PHASES["INTERMISSION"]
+
+    if "REGULATION" in phase:
+        return GAME_PHASES["REGULATION"]
+
+    return GAME_PHASES["UNKNOWN"]
+
 GAME_FEATURES = [
     # Game information
     "game_id",
@@ -80,6 +168,8 @@ GAME_FEATURES = [
     "is_postseason",
     "season_type",
     "season",
+    "status",
+    "game_phase",
 
     # Score
     "home_score",
