@@ -1705,72 +1705,65 @@ def update_model_route(request: Request):
     if not expected_secret or provided_secret != expected_secret:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
+    model_versions = None
+
     try:
         with lock:
             print("UPDATE MODEL: Starting", flush=True)
 
-            active_version = get_data_version()
-            source_slot = get_dataset_slot(active_version)
-
-            target_slot = (
-                "candidate"
-                if source_slot == "primary"
-                else "primary"
-            )
-
-            # Build new dataset
-            begin_dataset_write(target_slot)
-
-            try:
-                print("UPDATE MODEL: Updating data", flush=True)
-
-                changes = update_all_data(
-                    source_slot=source_slot,
-                    target_slot=target_slot,
-                )
-
-            finally:
-                end_dataset_write(target_slot)
-
-            candidate_version = generate_data_version()
-
-            set_dataset_slot(candidate_version, target_slot)
-
-            # Train models using the newly built dataset
-            print("UPDATE MODEL: Training models", flush=True)
-
-            model_versions = update_all_models(
-                slot=target_slot,
-            )
+            # Train all candidate models
+            model_versions = update_all_models()
 
             if not model_versions:
-                raise RuntimeError("Model training produced no model versions")
+                raise RuntimeError("No candidate models were generated")
 
+            # Create a new cache generation
+            candidate_version = generate_data_version()
+
+            active_version = get_data_version()
+            active_slot = get_dataset_slot(active_version)
+
+            set_dataset_slot(
+                candidate_version,
+                active_slot,
+            )
+
+            # Associate this cache generation with its model generations
             set_model_versions(
                 candidate_version,
                 model_versions,
             )
 
-            # Warm cache using candidate dataset and models
-            print("UPDATE MODEL: Warming candidate cache", flush=True)
+            print(
+                f"UPDATE MODEL: Candidate version {candidate_version}",
+                flush=True,
+            )
+
+            # Warm using candidate models
+            print("UPDATE MODEL: Starting candidate cache warm", flush=True)
 
             warm_success = warm_cache(candidate_version)
 
             if not warm_success:
+                discard_model_candidates(model_versions)
+
                 return JSONResponse(
                     status_code=500,
                     content={
                         "success": False,
                         "message": (
-                            "Data and models updated, but cache warming failed. "
-                            "Previous version remains active."
+                            "Model cache warming failed. "
+                            "Candidate models discarded; previous version remains active."
                         ),
                         "candidate_version": candidate_version,
                         "active_version": get_data_version(),
                     },
                 )
 
-            # Activate after everything succeeds
+            # Promote candidates only after successful warming
+            promote_all_models(model_versions)
+
+            # Activate only after promotion
             set_data_version(candidate_version)
 
             print(
@@ -1780,24 +1773,23 @@ def update_model_route(request: Request):
 
             return {
                 "success": True,
-                "message": (
-                    "Data updated, models trained, cache warmed, "
-                    "and new version activated."
-                ),
+                "message": "Models updated, cache warmed, and new version activated.",
                 "version": candidate_version,
+                "model_versions": model_versions,
             }
 
     except Exception as e:
-        traceback.print_exc()
+        print(f"Model update failed: {e}", flush=True)
 
         return JSONResponse(
             status_code=500,
             content={
                 "success": False,
                 "error": str(e),
+                "active_version": get_data_version(),
             },
         )
-
+    
     
 def apply_cached_live_score(game: dict, cached_score: dict | None):
     if cached_score is None:
