@@ -21,11 +21,6 @@ def get_teams(league, raw_path=None):
 
     df = pd.read_csv(raw_path)
 
-    print(
-        f"[GET_TEAMS] {league.upper()} columns: {list(df.columns)}",
-        flush=True,
-    )
-
     # ---------------------------------
     # VALIDATE AND NORMALIZE TEAM COLUMNS
     # ---------------------------------

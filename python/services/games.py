@@ -2,12 +2,14 @@ import pandas as pd
 from pandas.errors import DtypeWarning
 import time
 import warnings
+import re
 
 from config.sports import (
     SPORT_CONFIG,
     STATUS_CONFIG,
     SEASON_TYPE_CONFIG,
     PHASE_CONFIG,
+    GAME_PHASES,
     DATA_RANGE_YEARS,
     encode_game_status,
     encode_game_phase,
@@ -255,98 +257,105 @@ def get_game_status(row, league):
     return encode_game_status(status)
 
 
+
 def get_game_phase(row, league):
 
     config = SPORT_CONFIG[league]
     sport = config["sport"]
     phase_config = PHASE_CONFIG[sport]
 
-    # Preserve an existing valid phase when its detail is available.
+    # ---------------------------------
+    # PRESERVE EXISTING VALID PHASE
+    # ---------------------------------
+
     existing_phase = pd.to_numeric(
         row.get("game_phase"),
         errors="coerce",
     )
 
-    valid_phases = {
-        encode_game_phase(name)
-        for name in [
-            "UNKNOWN",
-            "NOT_STARTED",
-            "REGULATION",
-            "OVERTIME",
-            "EXTRA_TIME",
-            "SHOOTOUT",
-            "PENALTIES",
-            "HALFTIME",
-            "INTERMISSION",
-        ]
-    }
+    valid_phases = set(GAME_PHASES.values())
 
     if pd.notna(existing_phase) and int(existing_phase) in valid_phases:
+
         existing_detail = row.get("phase_detail")
 
         if pd.notna(existing_detail) and str(existing_detail).strip():
-            return int(existing_phase), existing_detail
+            return int(existing_phase), str(existing_detail)
 
-    # Collect provider-supplied descriptions.
+    # ---------------------------------
+    # COLLECT ALL AVAILABLE TEXT FIELDS
+    # ---------------------------------
+
     phase_fields = [
+        "status_type_name",
+        "status_type_description",
         "status_type_detail",
         "status_type_short_detail",
+        "status_type_alt_detail",
         "status_detail",
         "game_status",
         "status",
         "period_name",
+        "period_display",
         "inning_half",
         "half_inning",
+        "situation",
     ]
 
     details = " ".join(
-        str(row.get(column, ""))
-        for column in phase_fields
-        if pd.notna(row.get(column))
+        str(row.get(field))
+        for field in phase_fields
+        if pd.notna(row.get(field))
+        and str(row.get(field)).strip()
     ).upper()
 
     phase = "UNKNOWN"
     phase_detail = None
 
     # ---------------------------------
-    # SHARED PHASE DESCRIPTIONS
+    # SHARED SPECIAL PHASES
     # ---------------------------------
 
     if "SHOOTOUT" in details or "FINAL/SO" in details:
+
         phase = "SHOOTOUT"
         phase_detail = "SHOOTOUT"
 
     elif "PENALT" in details or "FINAL/PEN" in details:
+
         phase = "PENALTIES"
         phase_detail = "PENALTIES"
 
-    elif "EXTRA TIME" in details or "AET" in details:
+    elif "EXTRA TIME" in details or "EXTRA-TIME" in details or "AET" in details:
+
         phase = "EXTRA_TIME"
         phase_detail = "EXTRA TIME"
 
-    elif "OVERTIME" in details or "/OT" in details:
+    elif "OVERTIME" in details or "/OT" in details or " OT" in details:
+
         phase = "OVERTIME"
         phase_detail = "OVERTIME"
 
     elif "HALFTIME" in details or "HALF TIME" in details:
+
         phase = "HALFTIME"
         phase_detail = "HALFTIME"
 
     elif "INTERMISSION" in details:
+
         phase = "INTERMISSION"
         phase_detail = "INTERMISSION"
 
     # ---------------------------------
-    # SPORT-BASED PERIOD HANDLING
+    # GET NUMERIC PERIOD
     # ---------------------------------
 
     else:
 
-        # Get the first usable numeric period from configured fields.
         period = None
 
         for field in phase_config.get("period_fields", []):
+
             value = pd.to_numeric(
                 row.get(field),
                 errors="coerce",
@@ -356,96 +365,101 @@ def get_game_phase(row, league):
                 period = int(value)
                 break
 
+        # ---------------------------------
         # BASKETBALL / FOOTBALL
+        # ---------------------------------
+
         if sport in ["basketball", "football"]:
 
-            if period is not None:
+            # Extract textual period if numeric field is missing.
+            if period is None:
 
-                if period > phase_config["overtime_after"]:
+                match = re.search(
+                    r"\b(1ST|2ND|3RD|4TH)\s*"
+                    r"(?:QUARTER|QTR|Q)\b|"
+                    r"\b(?:QUARTER|QTR|Q)\s*(\d+)\b",
+                    details,
+                )
+
+                if match:
+
+                    if match.group(1):
+                        period = {
+                            "1ST": 1,
+                            "2ND": 2,
+                            "3RD": 3,
+                            "4TH": 4,
+                        }[match.group(1)]
+                    else:
+                        period = int(match.group(2))
+
+            regulation_periods = phase_config.get(
+                "regulation_periods",
+                4,
+            )
+
+            if period is not None and period > 0:
+
+                if period > regulation_periods:
+
                     phase = "OVERTIME"
                     phase_detail = "OVERTIME"
 
-                elif period > 0:
+                else:
+
                     phase = "REGULATION"
                     phase_detail = (
                         f"{period}{_ordinal(period)} "
                         f"{phase_config['period_name']}"
                     )
 
+        # ---------------------------------
         # HOCKEY
+        # ---------------------------------
+
         elif sport == "hockey":
 
-            text_field = phase_config.get("text_field")
+            # Extract textual period if numeric field is missing.
+            if period is None:
 
-            text_value = str(
-                row.get(text_field, "")
-            ).strip().upper() if text_field else ""
+                text_periods = phase_config.get(
+                    "text_periods",
+                    {},
+                )
 
-            # ---------------------------------
-            # SHOOTOUT
-            # ---------------------------------
+                for token, number in text_periods.items():
 
-            if "SHOOTOUT" in text_value or text_value.endswith(" SO"):
-
-                phase = "SHOOTOUT"
-                phase_detail = "SHOOTOUT"
-
-            # ---------------------------------
-            # OVERTIME
-            # ---------------------------------
-
-            elif "OVERTIME" in text_value or text_value.endswith(" OT"):
-
-                phase = "OVERTIME"
-                phase_detail = "OVERTIME"
-
-            else:
-
-                period = None
-
-                # Numeric period
-                for field in phase_config.get("period_fields", []):
-
-                    value = pd.to_numeric(
-                        row.get(field),
-                        errors="coerce",
-                    )
-
-                    if pd.notna(value):
-                        period = int(value)
+                    if re.search(
+                        rf"\b{re.escape(token)}\b",
+                        details,
+                    ):
+                        period = number
                         break
 
-                # Text-based period (PWHL)
-                if period is None:
+            regulation_periods = phase_config.get(
+                "regulation_periods",
+                3,
+            )
 
-                    text_periods = phase_config.get(
-                        "text_periods",
-                        {},
+            if period is not None and period > 0:
+
+                if period > regulation_periods:
+
+                    phase = "OVERTIME"
+                    phase_detail = "OVERTIME"
+
+                else:
+
+                    phase = "REGULATION"
+                    phase_detail = (
+                        f"{period}{_ordinal(period)} "
+                        f"{phase_config['period_name']}"
                     )
 
-                    for token in text_value.split():
-
-                        if token in text_periods:
-                            period = text_periods[token]
-                            break
-
-                # Determine phase only when period is known.
-                if period is not None:
-
-                    if period > phase_config["regulation_periods"]:
-
-                        phase = "OVERTIME"
-                        phase_detail = "OVERTIME"
-
-                    elif period > 0:
-
-                        phase = "REGULATION"
-                        phase_detail = (
-                            f"{period}{_ordinal(period)} "
-                            f"{phase_config['period_name']}"
-                        )
-
+        # ---------------------------------
         # BASEBALL
+        # ---------------------------------
+
         elif sport == "baseball":
 
             if period is not None and period > 0:
@@ -453,47 +467,75 @@ def get_game_phase(row, league):
                 phase = "REGULATION"
 
                 half = " ".join(
-                    str(row.get(field, ""))
+                    str(row.get(field))
                     for field in phase_config.get("half_fields", [])
                     if pd.notna(row.get(field))
                 ).upper()
 
                 if "BOTTOM" in details or "BOTTOM" in half:
-                    phase_detail = f"BOTTOM {period}{_ordinal(period)}"
 
-                elif "TOP" in details or "TOP" in half:
-                    phase_detail = f"TOP {period}{_ordinal(period)}"
-
-                else:
                     phase_detail = (
-                        f"{period}{_ordinal(period)} "
-                        f"{phase_config['period_name']}"
+                        f"BOTTOM {period}{_ordinal(period)}"
                     )
 
+                elif "TOP" in details or "TOP" in half:
+
+                    phase_detail = (
+                        f"TOP {period}{_ordinal(period)}"
+                    )
+
+                else:
+
+                    phase_detail = (
+                        f"{period}{_ordinal(period)} "
+                        f"{phase_config.get('period_name', 'INNING')}"
+                    )
+
+        # ---------------------------------
         # SOCCER
+        # ---------------------------------
+
         elif sport == "soccer":
 
-            if "STATUS_FIRST_HALF" in details:
+            if (
+                "STATUS_FIRST_HALF" in details
+                or re.search(r"\b1ST HALF\b", details)
+                or "FIRST HALF" in details
+            ):
+
                 phase = "REGULATION"
                 phase_detail = "1ST HALF"
 
-            elif "STATUS_SECOND_HALF" in details:
+            elif (
+                "STATUS_SECOND_HALF" in details
+                or re.search(r"\b2ND HALF\b", details)
+                or "SECOND HALF" in details
+            ):
+
                 phase = "REGULATION"
                 phase_detail = "2ND HALF"
 
-            elif period is not None:
+            elif period is not None and period > 0:
 
-                if period <= phase_config["regulation_periods"]:
+                regulation_periods = phase_config.get(
+                    "regulation_periods",
+                    2,
+                )
+
+                if period <= regulation_periods:
+
                     phase = "REGULATION"
                     phase_detail = (
                         f"{period}{_ordinal(period)} HALF"
                     )
 
                 else:
+
                     phase = "EXTRA_TIME"
                     phase_detail = "EXTRA TIME"
 
     return encode_game_phase(phase), phase_detail
+
 
 
 def _ordinal(number):

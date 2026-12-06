@@ -15,9 +15,12 @@ export const getStatusBadge = (
         !isFinal &&
         new Date(game.date).getTime() <= now;
 
-    const isIntermission =
+    const isBreak =
         game.status === GAME_STATUSES.LIVE &&
-        game.game_phase === GAME_PHASES.INTERMISSION;
+        (
+            game.game_phase === GAME_PHASES.INTERMISSION ||
+            game.game_phase === GAME_PHASES.HALFTIME
+        );
 
     let label: string | null = null;
 
@@ -25,7 +28,9 @@ export const getStatusBadge = (
         ? GAME_STATUSES.FINAL
         : isLive
             ? GAME_STATUSES.LIVE
-            : game.status;
+            : game.status === GAME_STATUSES.LIVE
+                ? GAME_STATUSES.SCHEDULED
+                : game.status;
 
     if (status === GAME_STATUSES.FINAL) {
         switch (game.game_phase) {
@@ -60,7 +65,7 @@ export const getStatusBadge = (
 
                     default:
                         label = phaseDetail
-                            ? `LIVE · ${phaseDetail.toUpperCase()}`
+                            ? `${phaseDetail.toUpperCase()}`
                             : "LIVE";
                         break;
                 }
@@ -93,8 +98,8 @@ export const getStatusBadge = (
                 ${className}
             `}
             bgColour={
-                isIntermission
-                    ? "bg-white"
+                isBreak
+                    ? "bg-zinc-800"
                     : isLive
                         ? "bg-green-950"
                         : isFinal
@@ -102,8 +107,8 @@ export const getStatusBadge = (
                             : "bg-zinc-800"
             }
             textColour={
-                isIntermission
-                    ? "text-zinc-900"
+                isBreak
+                    ? "text-zinc-200"
                     : isLive
                         ? "text-green-400"
                         : isFinal
@@ -111,8 +116,8 @@ export const getStatusBadge = (
                             : "text-zinc-300"
             }
             borderColour={
-                isIntermission
-                    ? "border-zinc-300"
+                isBreak
+                    ? "border-zinc-600"
                     : isLive
                         ? "border-green-800"
                         : isFinal
@@ -120,7 +125,12 @@ export const getStatusBadge = (
                             : "border-zinc-700"
             }
         >
-            {isLive && (
+            {isBreak ? (
+                <span className="flex items-center">
+                    <span className="h-2.5 w-0.5 rounded-full bg-zinc-400" />
+                    <span className="ml-0.5 h-2.5 w-0.5 rounded-full bg-zinc-400" />
+                </span>
+            ) : isLive ? (
                 <span className="
                     h-1.5
                     w-1.5
@@ -128,7 +138,7 @@ export const getStatusBadge = (
                     rounded-full
                     bg-green-400
                 " />
-            )}
+            ) : null}
         </Badge>
     );
 };
