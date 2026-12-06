@@ -58,7 +58,7 @@ export default function FeaturedGameCard({
     const isFinal =
         game.status === GAME_STATUSES.FINAL ||
         game.actual_slop != null;
-        
+
     const isLive = (
         game.status === GAME_STATUSES.LIVE &&
         !isFinal &&
@@ -96,8 +96,6 @@ export default function FeaturedGameCard({
         }
 
         switch (status) {
-            case GAME_STATUSES.SCHEDULED:
-                return "SCHEDULED";
 
             case GAME_STATUSES.LIVE:
                 switch (phase) {
