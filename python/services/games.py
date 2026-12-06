@@ -6,6 +6,7 @@ import warnings
 from config.sports import (
     SPORT_CONFIG,
     STATUS_CONFIG,
+    SEASON_TYPE_CONFIG,
     PHASE_CONFIG,
     DATA_RANGE_YEARS,
     encode_game_status,
@@ -53,14 +54,7 @@ def fetch_daily_schedule(config, start, end):
 
             df = _add_date_columns(df)
 
-            df["season_type"] = pd.to_numeric(
-                df["season_type"],
-                errors="coerce",
-            )
-
-            df["is_postseason"] = (
-                df["season_type"] == 3
-            ).astype(int)
+            df = add_season_type(df, config)
 
             schedules.append(df)
 
@@ -99,8 +93,7 @@ def fetch_daily_league_schedule(config, start, end):
 
             df = _add_date_columns(df)
 
-            df["season_type"] = 2
-            df["is_postseason"] = 0
+            df = add_season_type(df, config)
 
             schedules.append(df)
 
@@ -150,20 +143,7 @@ def fetch_season_schedule(config, start, end):
 
         df = _add_date_columns(df)
 
-        df["season_id"] = pd.to_numeric(
-            df["season_id"],
-            errors="coerce",
-        )
-
-        df["season_type"] = (
-            df["season_id"]
-            .mod(3)
-            .replace({
-                1: 1,
-                2: 2,
-                0: 3,
-            })
-        )
+        df = add_season_type(df, config)
 
         df["is_postseason"] = (
             df["season_type"] == 3
@@ -203,81 +183,74 @@ def fetch_schedule(league, start, end):
 
 
 
+
 def get_game_status(row, league):
 
-    # ESPN leagues
-    if league in ["nba", "wnba", "nfl", "cfb", "nhl"]:
+    status_config = STATUS_CONFIG[
+        SPORT_CONFIG[league]["status_type"]
+    ]
 
-        raw = str(row.get("status_type_name", "")).upper()
+    # Collect status descriptions from configuration.
+    raw = " ".join(
+        str(row.get(field, ""))
+        for field in status_config["fields"]
+        if pd.notna(row.get(field))
+    ).upper()
 
-    # MLB
-    elif league == "mlb":
-
-        completed = row.get("status_type_completed")
-
-        if pd.notna(completed) and str(completed).strip().lower() in [
-            "true", "1"
-        ]:
-            return encode_game_status("FINAL")
-
-        raw = str(row.get("status_type_name", "")).upper()
-
-    # PWHL
-    elif league == "pwhl":
-
-        raw = str(row.get("game_status", "")).upper()
-
-    # Soccer
-    else:
-        raw = " ".join(
-            str(row.get(column, ""))
-            for column in [
-                "status",
-                "status_type_name",
-                "status_type_description",
-                "status_type_state",
-                "status_type_detail",
-                "status_type_short_detail",
-                "status_type_alt_detail",
-            ]
-            if pd.notna(row.get(column))
-        ).upper()
-
-    if any(term in raw for term in ["POSTPONED"]):
+    # Exceptional statuses take priority over completion.
+    if "POSTPONED" in raw:
         status = "POSTPONED"
 
-    elif any(term in raw for term in ["CANCEL"]):
+    elif "CANCEL" in raw:
         status = "CANCELLED"
 
-    elif any(term in raw for term in ["SUSPEND"]):
+    elif "SUSPEND" in raw:
         status = "SUSPENDED"
 
-    elif any(term in raw for term in [
-        "FINAL",
-        "FULL_TIME",
-        "STATUS_FULL_TIME",
-    ]):
-        status = "FINAL"
-
-    elif any(term in raw for term in [
-        "IN_PROGRESS",
-        "IN PROGRESS",
-        "LIVE",
-        "STATUS_FIRST_HALF",
-        "STATUS_SECOND_HALF",
-        "STATUS_HALFTIME",
-    ]):
-        status = "LIVE"
-
-    elif any(term in raw for term in [
-        "SCHEDULED",
-        "NOT_STARTED",
-        "STATUS_SCHEDULED",
-    ]):
-        status = "SCHEDULED"
-
     else:
-        status = "UNKNOWN"
+        # Check an optional provider completion field.
+        completed_field = status_config.get("completed_field")
+        completed = (
+            str(row.get(completed_field, "")).strip().lower()
+            if completed_field else ""
+        )
+
+        if completed in {"true", "1"}:
+            status = "FINAL"
+
+        elif any(term in raw for term in [
+            "FINAL",
+            "FULL_TIME",
+            "STATUS_FULL_TIME",
+        ]):
+            status = "FINAL"
+
+        elif any(term in raw for term in [
+            "IN_PROGRESS",
+            "IN PROGRESS",
+            "LIVE",
+            "STATUS_FIRST_HALF",
+            "STATUS_SECOND_HALF",
+            "STATUS_HALFTIME",
+        ]):
+            status = "LIVE"
+
+        elif any(term in raw for term in [
+            "SCHEDULED",
+            "NOT_STARTED",
+            "STATUS_SCHEDULED",
+        ]):
+            status = "SCHEDULED"
+
+        # PWHL can provide a clock and period, e.g. "10:36 1st".
+        elif (
+            SPORT_CONFIG[league]["status_type"] == "pwhl"
+            and ":" in raw
+        ):
+            status = "LIVE"
+
+        else:
+            status = "UNKNOWN"
 
     return encode_game_status(status)
 
@@ -402,44 +375,75 @@ def get_game_phase(row, league):
         # HOCKEY
         elif sport == "hockey":
 
-            phase = "REGULATION"
-
-            # Support text-based periods, such as PWHL's "10:36 1st".
             text_field = phase_config.get("text_field")
+
             text_value = str(
                 row.get(text_field, "")
             ).strip().upper() if text_field else ""
 
-            text_period = None
+            # ---------------------------------
+            # SHOOTOUT
+            # ---------------------------------
 
-            for token in text_value.split():
-                if token in phase_config["text_periods"]:
-                    text_period = phase_config["text_periods"][token]
-                    break
+            if "SHOOTOUT" in text_value or text_value.endswith(" SO"):
 
-            if text_period is not None:
-                period = text_period
+                phase = "SHOOTOUT"
+                phase_detail = "SHOOTOUT"
 
-            if period is not None:
+            # ---------------------------------
+            # OVERTIME
+            # ---------------------------------
 
-                if period > phase_config["overtime_after"]:
-                    phase = "OVERTIME"
-                    phase_detail = "OVERTIME"
+            elif "OVERTIME" in text_value or text_value.endswith(" OT"):
 
-                elif period > 0:
-                    phase = "REGULATION"
-                    phase_detail = (
-                        f"{period}{_ordinal(period)} "
-                        f"{phase_config['period_name']}"
-                    )
-
-            elif "OVERTIME" in text_value or " OT" in text_value:
                 phase = "OVERTIME"
                 phase_detail = "OVERTIME"
 
-            elif "SHOOTOUT" in text_value:
-                phase = "SHOOTOUT"
-                phase_detail = "SHOOTOUT"
+            else:
+
+                period = None
+
+                # Numeric period
+                for field in phase_config.get("period_fields", []):
+
+                    value = pd.to_numeric(
+                        row.get(field),
+                        errors="coerce",
+                    )
+
+                    if pd.notna(value):
+                        period = int(value)
+                        break
+
+                # Text-based period (PWHL)
+                if period is None:
+
+                    text_periods = phase_config.get(
+                        "text_periods",
+                        {},
+                    )
+
+                    for token in text_value.split():
+
+                        if token in text_periods:
+                            period = text_periods[token]
+                            break
+
+                # Determine phase only when period is known.
+                if period is not None:
+
+                    if period > phase_config["regulation_periods"]:
+
+                        phase = "OVERTIME"
+                        phase_detail = "OVERTIME"
+
+                    elif period > 0:
+
+                        phase = "REGULATION"
+                        phase_detail = (
+                            f"{period}{_ordinal(period)} "
+                            f"{phase_config['period_name']}"
+                        )
 
         # BASEBALL
         elif sport == "baseball":
@@ -505,6 +509,61 @@ def _ordinal(number):
     return suffix
 
 
+
+def add_season_type(df, config):
+
+    config_key = config["season_type_config"]
+    season_config = SEASON_TYPE_CONFIG[config_key]
+
+    method = season_config["method"]
+
+    if method == "provider":
+
+        field = season_config["field"]
+
+        if field not in df.columns:
+            df[field] = season_config["default"]
+
+        df["season_type"] = pd.to_numeric(
+            df[field],
+            errors="coerce",
+        ).fillna(season_config["default"])
+
+    elif method == "modulo":
+
+        field = season_config["field"]
+
+        if field not in df.columns:
+            raise ValueError(
+                f"Missing season type field '{field}'"
+            )
+
+        values = (
+            pd.to_numeric(df[field], errors="coerce")
+            .mod(season_config["divisor"])
+        )
+
+        df["season_type"] = values.map(
+            season_config["mapping"]
+        )
+
+    elif method == "fixed":
+
+        df["season_type"] = season_config["value"]
+
+    else:
+        raise ValueError(
+            f"Unsupported season type method: {method}"
+        )
+
+    df["is_postseason"] = (
+        df["season_type"] == 3
+    ).astype(int)
+
+    return df
+
+
+
 def get_games(
     league="mlb",
     start_date=None,
@@ -552,8 +611,12 @@ def get_games(
     processed = pd.read_csv(processed_path)
 
     required_columns = [
+        "game_id",
+        "date",
         "season",
         "season_type",
+        "home_name",
+        "away_name",
         "home_score",
         "away_score",
     ]

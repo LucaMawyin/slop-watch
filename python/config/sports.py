@@ -87,7 +87,13 @@ GAME_PHASES = {
 
 STATUS_CONFIG = {
     "espn": {
-        "fields": ["status_type_name"],
+        "fields": [
+            "status_type_name",
+            "status_type_description",
+            "status_type_state",
+            "status",
+        ],
+        "completed_field": "status_type_completed",
     },
 
     "soccer": {
@@ -107,21 +113,34 @@ STATUS_CONFIG = {
     },
 }
 
+
 PHASE_CONFIG = {
     "basketball": {
-        "period_fields": ["status_period", "period", "period_number"],
+        "period_fields": [
+            "status_period",
+            "period",
+            "period_number",
+        ],
         "period_name": "QUARTER",
-        "overtime_after": 4,
+        "regulation_periods": 4,
     },
 
     "football": {
-        "period_fields": ["status_period", "period", "period_number"],
+        "period_fields": [
+            "status_period",
+            "period",
+            "period_number",
+        ],
         "period_name": "QUARTER",
-        "overtime_after": 4,
+        "regulation_periods": 4,
     },
 
     "hockey": {
-        "period_fields": ["period", "period_number", "status_period"],
+        "period_fields": [
+            "period",
+            "period_number",
+            "status_period",
+        ],
         "period_name": "PERIOD",
         "text_field": "game_status",
         "text_periods": {
@@ -129,20 +148,57 @@ PHASE_CONFIG = {
             "2ND": 2,
             "3RD": 3,
         },
-        "overtime_after": 3,
+        "regulation_periods": 3,
     },
 
     "baseball": {
-        "period_fields": ["inning", "period", "inning_number"],
-        "half_fields": ["inning_half", "half_inning"],
-        "period_name": "INNING",
+        "period_fields": [
+            "inning",
+            "period",
+            "inning_number",
+        ],
+        "half_fields": [
+            "inning_half",
+            "half_inning",
+            "situation",
+        ],
     },
 
     "soccer": {
-        "period_fields": ["period", "period_number"],
+        "period_fields": [
+            "period",
+            "period_number",
+        ],
+        "period_name": "HALF",
         "regulation_periods": 2,
     },
 }
+
+
+SEASON_TYPE_CONFIG = {
+    "provider": {
+        "method": "provider",
+        "field": "season_type",
+        "default": 2,
+    },
+
+    "pwhl": {
+        "method": "modulo",
+        "field": "season_id",
+        "divisor": 3,
+        "mapping": {
+            1: 1,
+            2: 2,
+            0: 3,
+        },
+    },
+
+    "fixed_regular": {
+        "method": "fixed",
+        "value": 2,
+    },
+}
+
 
 def encode_game_status(status):
     if status is None:
@@ -367,7 +423,7 @@ SPORT_CONFIG = {
         "sport": "basketball",
         "status_type": "espn",
         "schedule_type": "daily",
-
+        "season_type_config": "provider",
 
         # Data
         "schedule_function": espn_nba_schedule,
@@ -407,6 +463,7 @@ SPORT_CONFIG = {
         "sport": "basketball",
         "status_type": "espn",
         "schedule_type": "daily",
+        "season_type_config": "provider",
 
         # Data
         "schedule_function": espn_wnba_schedule,
@@ -450,6 +507,7 @@ SPORT_CONFIG = {
         "sport": "football",
         "status_type": "espn",
         "schedule_type": "daily",
+        "season_type_config": "provider",
 
         # Data
         "schedule_function": espn_nfl_schedule,
@@ -494,6 +552,7 @@ SPORT_CONFIG = {
         "sport": "football",
         "status_type": "espn",
         "schedule_type": "daily",
+        "season_type_config": "provider",
 
         # Data
         "schedule_function": espn_cfb_schedule,
@@ -542,6 +601,7 @@ SPORT_CONFIG = {
         "sport": "hockey",
         "status_type": "espn",
         "schedule_type": "daily",
+        "season_type_config": "provider",
 
         # Data
         "schedule_function": espn_nhl_schedule,
@@ -581,6 +641,7 @@ SPORT_CONFIG = {
         "status_type": "pwhl",
         "schedule_type": "season",
         "schedule_start_season": 2024,
+        "season_type_config": "pwhl",
 
         # Data
         "schedule_function": pwhl_schedule,
@@ -619,6 +680,7 @@ SPORT_CONFIG = {
         "sport": "baseball",
         "status_type": "espn",
         "schedule_type": "daily",
+        "season_type_config": "provider",
 
         # Data
         "schedule_function": espn_mlb_schedule,
@@ -658,6 +720,7 @@ SPORT_CONFIG = {
         "sport": "soccer",
         "status_type": "soccer",
         "schedule_type": "daily_league",
+        "season_type_config": "fixed_regular",
 
         # Data
         "schedule_function": espn_soccer_scoreboard,
@@ -694,6 +757,7 @@ SPORT_CONFIG = {
         "sport": "soccer",
         "status_type": "soccer",
         "schedule_type": "daily_league",
+        "season_type_config": "fixed_regular",
 
         # Data
         "schedule_function": espn_soccer_scoreboard,
@@ -730,6 +794,7 @@ SPORT_CONFIG = {
         "sport": "soccer",
         "status_type": "soccer",
         "schedule_type": "daily_league",
+        "season_type_config": "fixed_regular",
 
         # Data
         "schedule_function": espn_soccer_scoreboard,
@@ -766,6 +831,7 @@ SPORT_CONFIG = {
         "sport": "soccer",
         "status_type": "soccer",
         "schedule_type": "daily_league",
+        "season_type_config": "fixed_regular",
 
         # Data
         "schedule_function": espn_soccer_scoreboard,
@@ -802,6 +868,7 @@ SPORT_CONFIG = {
         "sport": "soccer",
         "status_type": "soccer",
         "schedule_type": "daily_league",
+        "season_type_config": "fixed_regular",
 
         # Data
         "schedule_function": espn_soccer_scoreboard,
@@ -838,6 +905,7 @@ SPORT_CONFIG = {
         "sport": "soccer",
         "status_type": "soccer",
         "schedule_type": "daily_league",
+        "season_type_config": "fixed_regular",
 
         # Data
         "schedule_function": espn_soccer_scoreboard,
