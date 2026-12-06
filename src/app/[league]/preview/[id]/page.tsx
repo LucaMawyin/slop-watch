@@ -531,6 +531,7 @@ export default function PreviewPage({ params }: Props) {
                             text-center
                             flex
                             flex-col
+                            items-center
                             sm:hidden
                             w-full
                             gap-4

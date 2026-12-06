@@ -9,13 +9,22 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error
 
 from services.slop import get_slop
+from services.dataset import get_dataset_paths
 from config.sports import SPORT_CONFIG, MODEL_FEATURES
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
-def train_model(league="nba"):
+def train_model(league="nba", slot="primary"):
 
-    actual_slop = get_slop(league=league)
+    raw_path, _ = get_dataset_paths(
+        league,
+        slot,
+    )
+
+    actual_slop = get_slop(
+        league=league,
+        raw_path=raw_path,
+    )
 
     # ---------------------------------
     # SORT DATA BY DATE

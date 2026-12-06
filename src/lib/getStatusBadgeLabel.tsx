@@ -90,7 +90,6 @@ export const getStatusBadge = (
             className={`
                 rounded-md 
                 w-fit 
-                self-center
                 ${className}
             `}
             bgColour={

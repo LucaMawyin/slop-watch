@@ -2543,6 +2543,12 @@ async def team(league: str, team_slug: str, request: Request):
                 (games["away_full_name"] == team_full_name)
             ].copy()
 
+        print(
+            games[
+                ["game_id", "date", "status", "actual_slop"]
+            ].to_string(index=False)
+        )
+
         # Live + upcoming games
         games = games[
             (games["date"] > now) |

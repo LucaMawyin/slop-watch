@@ -490,19 +490,6 @@ def get_games(
 
             if df is not None and not df.empty:
 
-                print("\n========== SOCCER DEBUG ==========")
-                print("LEAGUE:", league)
-                print("AVAILABLE COLUMNS:")
-                print(df.columns.tolist())
-
-                print("\nGAME STATUS DATA:")
-                print(
-                    df.filter(regex="status|period|quarter|clock|minute")
-                    .head(5)
-                    .to_string()
-                )
-                print("==================================\n")
-
                 df = df.rename(columns={
                     "event_id" : "game_id",
                     "home_team": "home_name",

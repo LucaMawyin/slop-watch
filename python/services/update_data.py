@@ -866,18 +866,20 @@ def update_all_data(
     return changes
 
 
-def update_all_models():
+def update_all_models(slot="primary"):
 
     model_versions = {}
 
     for league in SPORT_CONFIG:
         print(f"\n{'=' * 50}")
         print(f"Training {league.upper()} model")
-        print(f"{'=' * 50}")
+        print(f"{'=' * 50}", flush=True)
 
-        generation = train_model(league)
+        generation = train_model(
+            league,
+            slot=slot,
+        )
 
         model_versions[league] = generation
 
     return model_versions
-

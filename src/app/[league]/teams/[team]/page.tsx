@@ -23,10 +23,11 @@ type Props = {
     }>;
 };
 
-function GameHeader(props : {
-    game: Game,
-    team: Team,
-}){
+function GameHeader(props: {
+    game: Game;
+    team: Team;
+    now: number;
+}) {
 
     const isHome =
         props.game.home_full_name === props.team.team.full_name;
@@ -37,6 +38,8 @@ function GameHeader(props : {
 
     const badge = getGameBadge(props.game);
 
+    const statusBadge = getStatusBadge(props.game, props.now);
+
     return(
         <div className="
             w-auto
@@ -44,6 +47,7 @@ function GameHeader(props : {
             flex-col
             gap-1
         ">
+
             {badge && (
                 <Badge
                     title={badge.title}
@@ -602,6 +606,7 @@ export default function TeamPage({ params }: Props) {
                                                     <GameHeader
                                                         game={game}
                                                         team={team}
+                                                        now={now}
                                                     />
 
                                                     <div className="
@@ -770,6 +775,7 @@ export default function TeamPage({ params }: Props) {
                                                 <GameHeader
                                                     game={game}
                                                     team={team}
+                                                    now={now}
                                                 />
                                                 
                                                 <GameStats
@@ -849,6 +855,7 @@ export default function TeamPage({ params }: Props) {
                                                 <GameHeader
                                                     game={game}
                                                     team={team}
+                                                    now={now}
                                                 />
 
                                                 <GameStats
