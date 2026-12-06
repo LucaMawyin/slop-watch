@@ -635,8 +635,18 @@ function GamesContent() {
                                     item.league === game.league
                                         ? {
                                             ...item,
+
+                                            // Scores
                                             home_score: score.home_score ?? item.home_score,
                                             away_score: score.away_score ?? item.away_score,
+
+                                            // Details
+                                            status: score.status ?? item.status,
+                                            game_phase: score.game_phase ?? item.game_phase,
+                                            phase_detail: score.phase_detail,
+                                            phase_remaining: score.phase_remaining,
+
+                                            // Metrics
                                             actual_slop: score.actual_slop ?? item.actual_slop,
                                             actual_watchability: score.actual_watchability ?? item.actual_watchability,
                                             watchability_percentile: score.watchability_percentile ?? item.watchability_percentile,
@@ -678,10 +688,10 @@ function GamesContent() {
         // Initial load
         loadGames();
 
-        // Check for new games every minute
+        // Check for new games every 30 seconds
         const interval = setInterval(
             loadGames,
-            60 * 1000
+            30 * 1000
         );
 
         return () => {
@@ -784,8 +794,18 @@ function GamesContent() {
 
                         return {
                             ...game,
+
+                            // Scores
                             home_score: score.home_score ?? game.home_score,
                             away_score: score.away_score ?? game.away_score,
+
+                            // Details
+                            status: score.status ?? game.status,
+                            game_phase: score.game_phase ?? game.game_phase,
+                            phase_detail: score.phase_detail,
+                            phase_remaining: score.phase_remaining,
+
+                            // Metrics
                             actual_slop: score.actual_slop ?? game.actual_slop,
                             actual_watchability: score.actual_watchability ?? game.actual_watchability,
                             watchability_percentile: score.watchability_percentile ?? game.watchability_percentile,
@@ -812,7 +832,7 @@ function GamesContent() {
         // Refresh scores every minute
         const interval = setInterval(
             updateLiveGames,
-            60 * 1000
+            30 * 1000
         );
 
         return () => {

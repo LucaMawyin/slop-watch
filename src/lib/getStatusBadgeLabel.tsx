@@ -2,6 +2,19 @@
 import { Game, GAME_PHASES, GAME_STATUSES } from "@/lib/types";
 import Badge from "@/components/Badge";
 
+const formatPhaseRemaining = (
+    seconds: number | null | undefined
+) => {
+    if (seconds == null || !Number.isFinite(seconds) || seconds < 0) {
+        return null;
+    }
+
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = Math.floor(seconds % 60);
+
+    return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+};
+
 export const getStatusBadge = (
     game: Game,
     now: number,
@@ -85,6 +98,10 @@ export const getStatusBadge = (
         }
     }
 
+    const phaseRemaining = formatPhaseRemaining(
+        game.phase_remaining
+    );
+
     if (!label) return null;
 
     return (
@@ -95,6 +112,7 @@ export const getStatusBadge = (
             className={`
                 rounded-md 
                 w-fit 
+                gap-1.5!
                 ${className}
             `}
             bgColour={
@@ -131,13 +149,25 @@ export const getStatusBadge = (
                     <span className="ml-0.5 h-2.5 w-0.5 rounded-full bg-zinc-400" />
                 </span>
             ) : isLive ? (
-                <span className="
-                    h-1.5
-                    w-1.5
-                    animate-pulse
-                    rounded-full
-                    bg-green-400
-                " />
+                <span className="flex items-center gap-1.5">
+                    <span className="
+                        h-1.5
+                        w-1.5
+                        animate-pulse
+                        rounded-full
+                        bg-green-400
+                    " />
+                    {phaseRemaining != null && (
+                        <>
+                            <span className="tabular-nums">
+                                {phaseRemaining}
+                            </span>
+                            &bull;
+                        </>
+
+                    )}
+                    
+                </span>
             ) : null}
         </Badge>
     );

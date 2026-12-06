@@ -180,10 +180,21 @@ export default function PreviewPage({ params }: Props) {
 
                     if (!latestGame) return;
 
-                    const updatedGame = {
+
+                    const updatedGame: Game = {
                         ...latestGame,
-                        home_score: score.home_score,
-                        away_score: score.away_score,
+
+                        // Scores
+                        home_score: score.home_score ?? latestGame.home_score,
+                        away_score: score.away_score ?? latestGame.away_score,
+
+                        // Details
+                        status: score.status ?? latestGame.status,
+                        game_phase: score.game_phase ?? latestGame.game_phase,
+                        phase_detail: score.phase_detail,
+                        phase_remaining: score.phase_remaining,
+
+                        // Metrics
                         actual_slop: score.actual_slop ?? latestGame.actual_slop,
                         actual_watchability:
                             score.actual_watchability ?? latestGame.actual_watchability,
@@ -220,7 +231,7 @@ export default function PreviewPage({ params }: Props) {
 
         const interval = setInterval(
             updateScore,
-            60 * 1000
+            30 * 1000
         );
 
         return () => {

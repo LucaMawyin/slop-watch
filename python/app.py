@@ -571,7 +571,6 @@ async def recover_completed_games(request: Request):
                     league,
                     game_id,
                     game_date,
-                    True,  # force_refresh
                 )
 
             status = score.get("status")
@@ -601,6 +600,7 @@ async def recover_completed_games(request: Request):
                 "away_score": away_score,
                 "game_phase": score.get("game_phase"),
                 "phase_detail": score.get("phase_detail"),
+                "phase_remaining": score.get("phase_remaining"),
             }
         
         except Exception as exc:
@@ -1801,6 +1801,7 @@ def apply_cached_live_score(game: dict, cached_score: dict | None):
         "status",
         "game_phase",
         "phase_detail",
+        "phase_remaining",
         "actual_slop",
         "actual_watchability",
         "watchability_percentile",
@@ -3000,6 +3001,7 @@ async def game_score(game_id: str, request: Request):
                 "status": cached_score.get("status"),
                 "game_phase": cached_score.get("game_phase"),
                 "phase_detail": cached_score.get("phase_detail"),
+                "phase_remaining": cached_score.get("phase_remaining"),
             })
 
     print(f"SCORE {game_id}: starting CSV read", flush=True)
@@ -3101,6 +3103,11 @@ async def game_score(game_id: str, request: Request):
                 )
             )
 
+            phase_remaining = (
+                cached_score.get("phase_remaining")
+                if cached_score is not None else None
+            )
+
             print(
                 f"Completed game found in processed CSV: "
                 f"{league} / Game {game_id} "
@@ -3139,6 +3146,7 @@ async def game_score(game_id: str, request: Request):
                         cached_game["status"] = status
                         cached_game["game_phase"] = game_phase
                         cached_game["phase_detail"] = phase_detail
+                        cached_game["phase_remaining"] = phase_remaining
 
                         set_cached(
                             date_cache_key,
@@ -3180,6 +3188,7 @@ async def game_score(game_id: str, request: Request):
                 cached_game["status"] = status
                 cached_game["game_phase"] = game_phase
                 cached_game["phase_detail"] = phase_detail
+                cached_game["phase_remaining"] = phase_remaining
 
                 set_cached(
                     game_cache_key,
@@ -3201,6 +3210,7 @@ async def game_score(game_id: str, request: Request):
                     "status": status,
                     "game_phase": game_phase,
                     "phase_detail": phase_detail,
+                    "phase_remaining": phase_remaining,
                     "actual_slop": actual_slop,
                     "actual_watchability": actual_watchability,
                     "watchability_percentile": watchability_percentile,
@@ -3216,6 +3226,7 @@ async def game_score(game_id: str, request: Request):
                 "status": status,
                 "game_phase": game_phase,
                 "phase_detail": phase_detail,
+                "phase_remaining": phase_remaining,
                 "actual_slop": actual_slop,
                 "actual_watchability": actual_watchability,
                 "watchability_percentile": watchability_percentile,
@@ -3245,6 +3256,11 @@ async def game_score(game_id: str, request: Request):
 
     cached_phase_detail = (
         cached_score.get("phase_detail")
+        if cached_score is not None else None
+    )
+
+    cached_phase_remaining = (
+        cached_score.get("phase_remaining")
         if cached_score is not None else None
     )
 
@@ -3278,6 +3294,9 @@ async def game_score(game_id: str, request: Request):
 
                 if cached_phase_detail is None:
                     cached_phase_detail = cached_game.get("phase_detail")
+
+                if cached_phase_remaining is None:
+                    cached_phase_remaining = cached_game.get("phase_remaining")
 
                 break
 
@@ -3346,6 +3365,12 @@ async def game_score(game_id: str, request: Request):
         score.get("phase_detail")
         if score.get("phase_detail") is not None
         else cached_phase_detail
+    )
+
+    phase_remaining = (
+        score.get("phase_remaining")
+        if score.get("phase_remaining") is not None
+        else cached_phase_remaining
     )
 
     # ---------------------------------
@@ -3437,6 +3462,7 @@ async def game_score(game_id: str, request: Request):
             "status": encode_game_status("FINAL"),
             "game_phase": game_phase,
             "phase_detail": phase_detail,
+            "phase_remaining": phase_remaining,
             "actual_slop": result["actual_slop"],
             "actual_watchability": result["actual_watchability"],
             "watchability_percentile": result["watchability_percentile"],
@@ -3455,6 +3481,7 @@ async def game_score(game_id: str, request: Request):
             "status",
             "game_phase",
             "phase_detail",
+            "phase_remaining",
         )
     ):
         set_cached(
@@ -3466,6 +3493,7 @@ async def game_score(game_id: str, request: Request):
                 "status": status,
                 "game_phase": game_phase,
                 "phase_detail": phase_detail,
+                "phase_remaining": phase_remaining,
                 "actual_slop": (
                     cached_score.get("actual_slop")
                     if cached_score is not None else None
@@ -3499,6 +3527,7 @@ async def game_score(game_id: str, request: Request):
                 cached_game["status"] = status
                 cached_game["game_phase"] = game_phase
                 cached_game["phase_detail"] = phase_detail
+                cached_game["phase_remaining"] = phase_remaining
 
                 set_cached(date_cache_key, cached_games)
                 break
@@ -3525,6 +3554,7 @@ async def game_score(game_id: str, request: Request):
         cached_game_detail["status"] = status
         cached_game_detail["game_phase"] = game_phase
         cached_game_detail["phase_detail"] = phase_detail
+        cached_game_detail["phase_remaining"] = phase_remaining
 
         set_cached(game_cache_key, cached_game_detail)
 
@@ -3542,6 +3572,7 @@ async def game_score(game_id: str, request: Request):
         "status": status,
         "game_phase": game_phase,
         "phase_detail": phase_detail,
+        "phase_remaining": phase_remaining,
         "actual_slop": None,
         "actual_watchability": None,
         "watchability_percentile": None,

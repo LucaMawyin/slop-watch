@@ -10,7 +10,7 @@ import { getLocalDate } from "@/lib/getLocalDate";
 import { getStatusBadge } from "@/lib/getStatusBadgeLabel";
 import { leagues } from "@/lib/leagues";
 import { slugify, unslugify } from "@/lib/slugify";
-import { Game, GAME_PHASES, GAME_STATUSES, Team } from "@/lib/types";
+import { Game, GAME_PHASES, GAME_STATUSES, LiveScore, Team } from "@/lib/types";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -365,7 +365,7 @@ export default function TeamPage({ params }: Props) {
                         continue;
                     }
 
-                    const updatedGame = await response.json() as Game;
+                    const updatedGame = await response.json() as LiveScore;
 
                     setTeam((current) => {
                         if (!current) {
@@ -376,11 +376,18 @@ export default function TeamPage({ params }: Props) {
                             String(currentGame.game_id) === String(game.game_id)
                                 ? {
                                     ...currentGame,
+
+                                    // Scores
                                     home_score: updatedGame.home_score ?? currentGame.home_score,
                                     away_score: updatedGame.away_score ?? currentGame.away_score,
-                                    status: updatedGame.status ?? currentGame.status,
-                                    game_phase: updatedGame.game_phase ?? currentGame.game_phase,
-                                    phase_detail: updatedGame.phase_detail ?? currentGame.phase_detail,
+
+                                    // Details
+                                    status: updatedGame.status,
+                                    game_phase: updatedGame.game_phase,
+                                    phase_detail: updatedGame.phase_detail,
+                                    phase_remaining: updatedGame.phase_remaining,
+
+                                    // Metrics
                                     actual_slop: updatedGame.actual_slop ?? currentGame.actual_slop,
                                     actual_watchability:
                                         updatedGame.actual_watchability ?? currentGame.actual_watchability,
@@ -441,7 +448,7 @@ export default function TeamPage({ params }: Props) {
         // Update every minute
         const interval = setInterval(
             updateLiveGames,
-            60 * 1000
+            30 * 1000
         );
 
         return () => {

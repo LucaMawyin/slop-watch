@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 from pandas.errors import DtypeWarning
 import warnings
+import re
 
 from config.sports import SPORT_CONFIG
 from services.games import (
@@ -437,6 +438,157 @@ def fetch_schedule_frame(league, start, end):
         ignore_index=True,
     )
 
+
+def parse_clock_seconds(value):
+    """
+    Parse a countdown clock into remaining seconds.
+
+    Supports:
+        3:45
+        12:00
+        0:32
+        3:45 - 2nd Quarter
+    """
+    if value is None:
+        return None
+
+    match = re.search(r"(\d{1,2}):(\d{2})", str(value))
+
+    if not match:
+        return None
+
+    minutes = int(match.group(1))
+    seconds = int(match.group(2))
+
+    if seconds >= 60:
+        return None
+
+    return minutes * 60 + seconds
+
+
+def parse_soccer_elapsed_seconds(value):
+    """
+    Parse an elapsed soccer clock.
+
+    Supports formats such as:
+        32'
+        45+2'
+        45:00
+        90+4'
+    """
+    if value is None or pd.isna(value):
+        return None
+
+    value = str(value).strip()
+
+    # MM:SS format
+    match = re.search(
+        r"(?<!\d)(\d{1,3}):([0-5]\d)(?!\d)",
+        value,
+    )
+
+    if match:
+        return (
+            int(match.group(1)) * 60
+            + int(match.group(2))
+        )
+
+    # Minute and stoppage-time format
+    match = re.search(
+        r"(?<!\d)(\d{1,3})(?:\s*\+\s*(\d{1,2}))?\s*['′]?",
+        value,
+    )
+
+    if not match:
+        return None
+
+    minutes = int(match.group(1))
+    stoppage = int(match.group(2) or 0)
+
+    return (minutes + stoppage) * 60
+
+
+def get_phase_remaining(game, league, game_phase, phase_detail):
+    """
+    Returns remaining seconds in the current period.
+
+    Returns None when the clock cannot be determined reliably.
+    """
+
+    sport = SPORT_CONFIG[league]["sport"]
+
+    # Baseball has no fixed-duration period clock.
+    if sport == "baseball":
+        return None
+
+    # Only calculate during regulation.
+    if game_phase != 1:
+        return None
+
+    # ---------------------------------
+    # SOCCER
+    # ---------------------------------
+
+    if sport == "soccer":
+
+        clock_fields = [
+            "display_clock",
+            "clock",
+            "status_type_detail",
+            "status_type_short_detail",
+            "status_type_alt_detail",
+        ]
+
+        for field in clock_fields:
+            value = game.get(field)
+
+            if value is None or pd.isna(value):
+                continue
+
+            elapsed = parse_soccer_elapsed_seconds(value)
+
+            if elapsed is None:
+                continue
+
+            detail = str(phase_detail or "").upper()
+
+            if "1ST HALF" in detail:
+                return max(0, (45 * 60) - elapsed)
+
+            if "2ND HALF" in detail:
+                return max(0, (90 * 60) - elapsed)
+
+        return None
+
+    # ---------------------------------
+    # BASKETBALL / FOOTBALL / HOCKEY
+    # ---------------------------------
+
+    clock_fields = [
+        "display_clock",
+        "clock",
+        "status_type_detail",
+        "status_type_short_detail",
+    ]
+
+    for field in clock_fields:
+        value = game.get(field)
+
+        if value is None or pd.isna(value):
+            continue
+
+        remaining = parse_clock_seconds(value)
+
+        if remaining is not None:
+            return remaining
+
+    # PWHL fallback
+    if league == "pwhl":
+        return parse_clock_seconds(game.get("game_status"))
+
+    return None
+
+
 def get_live_score(
     league,
     game_id,
@@ -474,6 +626,7 @@ def get_live_score(
             "status": None,
             "game_phase": None,
             "phase_detail": None,
+            "phase_remaining": None,
         }
 
     games["game_id"] = (
@@ -493,6 +646,7 @@ def get_live_score(
             "status": None,
             "game_phase": None,
             "phase_detail": None,
+            "phase_remaining": None,
         }
 
     game = game.iloc[0]
@@ -502,6 +656,28 @@ def get_live_score(
     game_phase, phase_detail = get_game_phase(
         game,
         league,
+    )
+
+    print(
+        f"LIVE CLOCK DEBUG [{league}]:",
+        {
+            "clock": game.get("clock"),
+            "display_clock": game.get("display_clock"),
+            "game_status": game.get("game_status"),
+            "status_type_detail": game.get("status_type_detail"),
+            "status_type_short_detail": game.get("status_type_short_detail"),
+            "status_type_alt_detail": game.get("status_type_alt_detail"),
+            "status_detail": game.get("status_detail"),
+            "period": game.get("period"),
+            "status_period": game.get("status_period"),
+        }
+    )
+
+    phase_remaining = get_phase_remaining(
+        game=game,
+        league=league,
+        game_phase=game_phase,
+        phase_detail=phase_detail,
     )
 
     home_score = game.get("home_score")
@@ -523,4 +699,5 @@ def get_live_score(
         "status": status,
         "game_phase": game_phase,
         "phase_detail": phase_detail,
+        "phase_remaining": phase_remaining,
     }
