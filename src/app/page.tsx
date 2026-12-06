@@ -131,10 +131,10 @@ export default function Home() {
         // Load games immediately without waiting for a version check
         loadGames(false);
 
-        // Check for new games every five minutes
+        // Check for new games every minute
         const interval = setInterval(
             () => loadGames(true),
-            5 * 60 * 1000
+            60 * 1000
         );
 
         return () => {
@@ -244,7 +244,7 @@ export default function Home() {
 
         const interval = setInterval(
             updateLiveGames,
-            60 * 1000
+            30 * 1000
         );
 
         return () => {
@@ -260,7 +260,7 @@ export default function Home() {
 
         syncTime();
 
-        const interval = setInterval(syncTime, 60 * 1000);
+        const interval = setInterval(syncTime, 30 * 1000);
 
         return () => clearInterval(interval);
     }, []);
