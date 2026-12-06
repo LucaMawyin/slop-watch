@@ -57,7 +57,11 @@ from services.dataset import (
     release_dataset_reader,
     begin_dataset_write,
     end_dataset_write,
+    upgrade_dataset_reader,
+    end_dataset_write,
 )
+
+from services.live_persistence import persist_completed_game
 
 LIVE_SCORE_CACHE_SECONDS = 30
 LIVE_SCORE_SEMAPHORE = asyncio.Semaphore(4)
@@ -388,6 +392,41 @@ def validate_games_against_processed(all_games, slot="primary"):
 
     return True
 
+def is_final_game_status(status):
+
+    if status is None:
+        return False
+
+    final_status = encode_game_status("FINAL")
+
+    numeric_status = pd.to_numeric(
+        status,
+        errors="coerce",
+    )
+
+    if pd.notna(numeric_status):
+        return int(numeric_status) == final_status
+
+    normalized = str(status).strip().upper()
+
+    return (
+        normalized in {
+            "FINAL",
+            "FULL_TIME",
+            "FULL TIME",
+            "FULL-TIME",
+            "FINISHED",
+            "COMPLETED",
+            "STATUS_FINAL",
+            "STATUS_FINAL_PEN",
+            "STATUS_FULL_TIME",
+            "STATUS_AFTER_EXTRA_TIME",
+            "STATUS_AFTER_PENALTIES",
+        }
+        or normalized.startswith("STATUS_FINAL")
+    )
+
+
 
 @app.middleware("http")
 async def dataset_reader_middleware(request: Request, call_next):
@@ -408,13 +447,9 @@ async def dataset_reader_middleware(request: Request, call_next):
             slot,
         )
 
-        # Candidate cache-warming requests intentionally use
-        # a version that is not active yet.
         if is_cache_warm or get_data_version() == version:
             break
 
-        # The active version changed while we were acquiring
-        # the reader lease. Release and resolve it again.
         await run_in_threadpool(
             release_dataset_reader,
             slot,
@@ -423,15 +458,21 @@ async def dataset_reader_middleware(request: Request, call_next):
     request.state.cache_version = version
     request.state.dataset_slot = slot
 
+    # The request initially owns a reader lease.
+    request.state.dataset_reader_released = False
+
     try:
         response = await call_next(request)
         return response
 
     finally:
-        await run_in_threadpool(
-            release_dataset_reader,
-            slot,
-        )
+
+        if not request.state.dataset_reader_released:
+            await run_in_threadpool(
+                release_dataset_reader,
+                slot,
+            )
+
 
 
 def cached_response(content):
@@ -2940,6 +2981,100 @@ async def game_score(game_id: str, request: Request):
         if score.get("game_phase") is not None
         else cached_game_phase
     )
+
+    # ---------------------------------
+    # PERSIST NEWLY COMPLETED GAME
+    # ---------------------------------
+
+    is_completed = (
+        home_score is not None
+        and away_score is not None
+        and is_final_game_status(status)
+    )
+
+    if is_completed:
+
+        print(
+            f"SCORE {game_id}: game completed; "
+            f"persisting to dataset without cache updates",
+            flush=True,
+        )
+
+        slot = request.state.dataset_slot
+
+        request.state.dataset_reader_released = True
+
+        try:
+            await run_in_threadpool(
+                upgrade_dataset_reader,
+                slot,
+            )
+
+        except TimeoutError as e:
+
+            print(
+                f"SCORE {game_id}: dataset lock upgrade failed: {e}",
+                flush=True,
+            )
+
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "Could not acquire dataset writer lock"
+                },
+            )
+
+        try:
+
+            result = await run_in_threadpool(
+                persist_completed_game,
+                league=league,
+                game_id=game_id,
+                home_score=home_score,
+                away_score=away_score,
+                game_phase=game_phase,
+                slot=slot,
+            )
+
+        except Exception as e:
+
+            print(
+                f"SCORE {game_id}: completed game persistence failed: {e}",
+                flush=True,
+            )
+
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "error": "Could not persist completed game"
+                },
+            )
+
+        finally:
+
+            await run_in_threadpool(
+                end_dataset_write,
+                slot,
+            )
+
+        print(
+            f"SCORE {game_id}: successfully persisted completed game",
+            flush=True,
+        )
+
+        # IMPORTANT:
+        # Return immediately. Do not execute any Redis writes below.
+        return cached_response({
+            "game_id": int(game_id),
+            "home_score": result["home_score"],
+            "away_score": result["away_score"],
+            "status": encode_game_status("FINAL"),
+            "game_phase": game_phase,
+            "actual_slop": result["actual_slop"],
+            "actual_watchability": result["actual_watchability"],
+            "watchability_percentile": result["watchability_percentile"],
+            "slop_percentile": result["slop_percentile"],
+        })
 
     # ---------------------------------
     # UPDATE LIVE-SCORE CACHE

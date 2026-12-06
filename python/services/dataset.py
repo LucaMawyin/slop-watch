@@ -12,6 +12,11 @@ _active_readers = {
     "candidate": 0,
 }
 
+_waiting_writers = {
+    "primary": 0,
+    "candidate": 0,
+}
+
 _writing_slots = set()
 
 
@@ -45,7 +50,10 @@ def acquire_dataset_reader(slot: str):
 
     with _reader_condition:
         available = _reader_condition.wait_for(
-            lambda: slot not in _writing_slots,
+            lambda: (
+                slot not in _writing_slots
+                and _waiting_writers[slot] == 0
+            ),
             timeout=300,
         )
 
@@ -74,20 +82,29 @@ def begin_dataset_write(slot: str, timeout: int = 300):
     validate_slot(slot)
 
     with _reader_condition:
-        available = _reader_condition.wait_for(
-            lambda: (
-                _active_readers[slot] == 0
-                and slot not in _writing_slots
-            ),
-            timeout=timeout,
-        )
 
-        if not available:
-            raise TimeoutError(
-                f"Timed out waiting to write dataset slot {slot}"
+        _waiting_writers[slot] += 1
+        _reader_condition.notify_all()
+
+        try:
+            available = _reader_condition.wait_for(
+                lambda: (
+                    _active_readers[slot] == 0
+                    and slot not in _writing_slots
+                ),
+                timeout=timeout,
             )
 
-        _writing_slots.add(slot)
+            if not available:
+                raise TimeoutError(
+                    f"Timed out waiting to write dataset slot {slot}"
+                )
+
+            _writing_slots.add(slot)
+
+        finally:
+            _waiting_writers[slot] -= 1
+            _reader_condition.notify_all()
 
 
 def end_dataset_write(slot: str):
@@ -101,3 +118,42 @@ def end_dataset_write(slot: str):
 
         _writing_slots.remove(slot)
         _reader_condition.notify_all()
+
+def upgrade_dataset_reader(slot: str, timeout: int = 300):
+
+    validate_slot(slot)
+
+    with _reader_condition:
+
+        if _active_readers[slot] <= 0:
+            raise RuntimeError(
+                f"No active reader to upgrade for slot {slot}"
+            )
+
+        # Release this request's reader lease.
+        _active_readers[slot] -= 1
+
+        # Give this writer priority over new readers.
+        _waiting_writers[slot] += 1
+        _reader_condition.notify_all()
+
+        try:
+            available = _reader_condition.wait_for(
+                lambda: (
+                    _active_readers[slot] == 0
+                    and slot not in _writing_slots
+                ),
+                timeout=timeout,
+            )
+
+            if not available:
+                raise TimeoutError(
+                    f"Timed out upgrading dataset reader "
+                    f"to writer for slot {slot}"
+                )
+
+            _writing_slots.add(slot)
+
+        finally:
+            _waiting_writers[slot] -= 1
+            _reader_condition.notify_all()
