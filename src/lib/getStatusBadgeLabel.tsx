@@ -29,21 +29,20 @@ export const getStatusBadge = (
         new Date(game.date).getTime() <= now;
 
     const isBreak =
-        game.status === GAME_STATUSES.LIVE &&
-        (
-            game.game_phase === GAME_PHASES.INTERMISSION ||
-            game.game_phase === GAME_PHASES.HALFTIME
-        );
+        game.game_phase === GAME_PHASES.INTERMISSION ||
+        game.game_phase === GAME_PHASES.HALFTIME;
 
     let label: string | null = null;
 
-    const status = isFinal
-        ? GAME_STATUSES.FINAL
-        : isLive
-            ? GAME_STATUSES.LIVE
-            : game.status === GAME_STATUSES.LIVE
-                ? GAME_STATUSES.SCHEDULED
-                : game.status;
+    const status = isBreak
+        ? GAME_STATUSES.LIVE
+        : isFinal
+            ? GAME_STATUSES.FINAL
+            : isLive
+                ? GAME_STATUSES.LIVE
+                : game.status === GAME_STATUSES.LIVE
+                    ? GAME_STATUSES.SCHEDULED
+                    : game.status;
 
     if (status === GAME_STATUSES.FINAL) {
         switch (game.game_phase) {
