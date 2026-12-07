@@ -38,16 +38,14 @@ function GameHeader(props: {
 
     const badge = getGameBadge(props.game);
 
-    const statusBadge = getStatusBadge(props.game, props.now);
-
     return(
         <div className="
             w-auto
             flex
             flex-col
             gap-1
+            min-w-0
         ">
-
 
             {badge && (
                 <Badge
@@ -55,12 +53,12 @@ function GameHeader(props: {
                     x={3}
                     y={1}
                     colour={badge.colour}
-                    className="w-fit mb-1"
+                    className="w-fit mb-1 text-nowrap"
                 />
             )}
 
             {props.game.season_type === 1 && (
-                <div className="mb-1 text-xs text-zinc-500 tracking-wide">
+                <div className="my-1 text-xs text-zinc-500 tracking-wide">
                     PRESEASON
                 </div>
             )}
@@ -80,13 +78,10 @@ function GameHeader(props: {
                 flex-wrap 
                 wrap-normal
             ">
-                <span className="wrap-normal font-bold truncate">
-                    {props.team.team.name}&nbsp;
-                </span>
-                {isHome ? "vs" : "@"}&nbsp;
-                <span className="truncate">
-                    {opponent}
-                </span>
+                {`${props.team.team.name} `}
+                {isHome ? "vs " : "@ "}
+                {opponent}
+
             </h1>
 
             <p className="text-sm">
@@ -105,6 +100,7 @@ function GameStats(
             showScores: true;
             game: Game;
             team: Team;
+            now: number;
         }
         | {
             showScores: false;
@@ -131,27 +127,45 @@ function GameStats(
             const tie = teamScore === opponentScore;
 
             scoreContent = (
-                <p className="flex gap-2 text-2xl font-semibold">
-                    <span className={
-                        tie
-                            ? "text-yellow-500"
-                            : won
-                                ? "text-green-500"
-                                : "text-red-500"
-                    }>
+                <p className="flex text-2xl font-semibold">
+                    <span className={`
+                        mr-4
+                        ${
+                            tie
+                                ? "text-yellow-500"
+                                : won
+                                    ? "text-green-500"
+                                    : "text-red-500"
+                        }
+                    `}>
                         {won ? "W" : tie ? "T" : "L"}
                     </span>
 
                     <span className="text-white">
                         {teamScore} - {opponentScore}
                     </span>
+
+                    {/* Invisible spacer balances W/L/T */}
+                    <span className="invisible">
+                        {won ? "W" : tie ? "T" : "L"}
+                    </span>
                 </p>
             );
         }
     }
-    return(
-        <div className="flex flex-col items-end gap-2">
 
+    const statusBadgeClassName = `
+        bg-transparent
+        border-none
+    `;
+
+    const statusBadge = props.game
+        ? getStatusBadge(props.game, props.now, statusBadgeClassName)
+        : null;
+
+    return(
+        <div className="flex flex-col items-center gap-2">
+            {props.game && statusBadge}
             {scoreContent}
             
             {/* Predictions */}
@@ -763,10 +777,10 @@ export default function TeamPage({ params }: Props) {
                                                 key={game.game_id}
                                                 className="
                                                     flex 
-                                                    [&>div]:max-w-[50%] 
                                                     items-center 
                                                     justify-between 
                                                     p-5 
+                                                    gap-4
                                                     border-b 
                                                     border-zinc-800 
                                                     last:border-b-0 
@@ -848,10 +862,10 @@ export default function TeamPage({ params }: Props) {
                                                 className="
                                                     game-fade-up
                                                     flex
-                                                    [&>div]:max-w-[50%]
                                                     items-center
                                                     justify-between
                                                     p-5
+                                                    gap-4
                                                     border-b
                                                     border-zinc-800
                                                     last:border-b-0
@@ -872,6 +886,7 @@ export default function TeamPage({ params }: Props) {
                                                     showScores={true}
                                                     game={game}
                                                     team={team}
+                                                    now={now}
                                                 />
                                             </Link>
                                         );

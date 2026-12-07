@@ -99,7 +99,7 @@ export default function FeaturedGameCard({
             `}
         >
             {/* Header */}
-            <div className="flex justify-between pb-3 gap-2">
+            <div className="flex justify-between pb-3 gap-4">
                 <div className="max-w-1/2 text-sm text-zinc-400">
                     <span>
                         {new Date(game.date).toLocaleDateString([], {
@@ -137,7 +137,7 @@ export default function FeaturedGameCard({
                     flex-row
                     items-center
                     justify-between
-                    gap-2
+                    gap-4
                     mb-3 
                     text-lg 
                     font-semibold 
@@ -172,7 +172,7 @@ export default function FeaturedGameCard({
             ">
 
                 {game.season_type === 1 && (
-                    <div className="mb-1 text-xs text-zinc-500 tracking-wide">
+                    <div className="text-xs text-zinc-500 tracking-wide">
                         PRESEASON
                     </div>
                 )}
@@ -183,6 +183,7 @@ export default function FeaturedGameCard({
                     justify-between
                     gap-4
                     w-full
+                    my-3
                 ">
                     <div className="
                         w-1/2 

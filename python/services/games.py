@@ -817,16 +817,18 @@ def get_games(
         # NORMALIZE GAME STATUS AND PHASE
         # ---------------------------------
 
-        phase_data = fetched_games.apply(
+        phase_results = fetched_games.apply(
             lambda row: get_game_phase(row, league),
             axis=1,
-            result_type="expand",
         )
 
-        phase_data.columns = ["game_phase", "phase_detail"]
+        fetched_games["game_phase"] = phase_results.apply(
+            lambda result: result[0]
+        )
 
-        fetched_games["game_phase"] = phase_data["game_phase"]
-        fetched_games["phase_detail"] = phase_data["phase_detail"]
+        fetched_games["phase_detail"] = phase_results.apply(
+            lambda result: result[1]
+        )
 
         fetched_games["status"] = fetched_games.apply(
             lambda row: get_game_status(row, league),
