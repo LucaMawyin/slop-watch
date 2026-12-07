@@ -99,16 +99,23 @@ export default function FeaturedGameCard({
             `}
         >
             {/* Header */}
-            <div className="flex justify-between pb-3">
+            <div className="flex justify-between pb-3 gap-2">
                 <div className="max-w-1/2 text-sm text-zinc-400">
-                    {new Date(game.date).toLocaleString([], {
-                        weekday: "short",
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                    })}
+                    <span>
+                        {new Date(game.date).toLocaleDateString([], {
+                            weekday: "short",
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                        })}
+                    </span>
+                    {" at "}
+                    <span className="whitespace-nowrap">
+                        {new Date(game.date).toLocaleTimeString([], {
+                            hour: "numeric",
+                            minute: "2-digit",
+                        })}
+                    </span>
                 </div>
 
                 {statusBadge ? (

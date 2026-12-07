@@ -113,6 +113,7 @@ export const getStatusBadge = (
                 rounded-md 
                 w-fit 
                 gap-1.5!
+                whitespace-nowrap
                 ${className}
             `}
             bgColour={
