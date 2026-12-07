@@ -140,13 +140,8 @@ function GameStats(
                         {won ? "W" : tie ? "T" : "L"}
                     </span>
 
-                    <span className="text-white">
+                    <span className="text-white mr-2">
                         {teamScore} - {opponentScore}
-                    </span>
-
-                    {/* Invisible spacer balances W/L/T */}
-                    <span className="invisible">
-                        {won ? "W" : tie ? "T" : "L"}
                     </span>
                 </p>
             );
