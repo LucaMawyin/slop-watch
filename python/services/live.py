@@ -534,9 +534,6 @@ def get_phase_remaining(game, league, game_phase, phase_detail):
         clock_fields = [
             "display_clock",
             "clock",
-            "status_type_detail",
-            "status_type_short_detail",
-            "status_type_alt_detail",
         ]
 
         for field in clock_fields:

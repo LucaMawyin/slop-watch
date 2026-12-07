@@ -184,8 +184,6 @@ def fetch_schedule(league, start, end):
     return fetcher(config, start, end)
 
 
-
-
 def get_game_status(row, league):
 
     status_config = STATUS_CONFIG[
@@ -257,30 +255,31 @@ def get_game_status(row, league):
     return encode_game_status(status)
 
 
+def is_period_break(details):
+    details = str(details or "").upper()
+
+    break_patterns = [
+        r"\bHALFTIME\b",
+        r"\bHALF TIME\b",
+        r"\bHALF-TIME\b",
+        r"\bINTERMISSION\b",
+        r"\bBETWEEN PERIODS\b",
+        r"\bEND OF (?:THE )?(?:1ST|2ND|3RD|4TH|FIRST|SECOND|THIRD|FOURTH)\s+(?:PERIOD|QUARTER|HALF)\b",
+        r"\bEND OF (?:THE )?(?:PERIOD|QUARTER|HALF)\b",
+        r"\b(?:PERIOD|QUARTER) BREAK\b",
+    ]
+
+    return any(
+        re.search(pattern, details)
+        for pattern in break_patterns
+    )
+
 
 def get_game_phase(row, league):
 
     config = SPORT_CONFIG[league]
     sport = config["sport"]
     phase_config = PHASE_CONFIG[sport]
-
-    # ---------------------------------
-    # PRESERVE EXISTING VALID PHASE
-    # ---------------------------------
-
-    existing_phase = pd.to_numeric(
-        row.get("game_phase"),
-        errors="coerce",
-    )
-
-    valid_phases = set(GAME_PHASES.values())
-
-    if pd.notna(existing_phase) and int(existing_phase) in valid_phases:
-
-        existing_detail = row.get("phase_detail")
-
-        if pd.notna(existing_detail) and str(existing_detail).strip():
-            return int(existing_phase), str(existing_detail)
 
     # ---------------------------------
     # COLLECT ALL AVAILABLE TEXT FIELDS
@@ -309,6 +308,47 @@ def get_game_phase(row, league):
         and str(row.get(field)).strip()
     ).upper()
 
+    # ---------------------------------
+    # DETECT EXPLICIT PERIOD BREAKS
+    # ---------------------------------
+
+    if is_period_break(details):
+
+        if any(term in details for term in [
+            "HALFTIME",
+            "HALF TIME",
+            "HALF-TIME",
+            "END OF HALF",
+        ]):
+
+            return (
+                encode_game_phase("HALFTIME"),
+                "HALFTIME",
+            )
+
+        return (
+            encode_game_phase("INTERMISSION"),
+            "INTERMISSION",
+        )
+
+    # ---------------------------------
+    # PRESERVE EXISTING VALID PHASE
+    # ---------------------------------
+
+    existing_phase = pd.to_numeric(
+        row.get("game_phase"),
+        errors="coerce",
+    )
+
+    valid_phases = set(GAME_PHASES.values())
+
+    if pd.notna(existing_phase) and int(existing_phase) in valid_phases:
+
+        existing_detail = row.get("phase_detail")
+
+        if pd.notna(existing_detail) and str(existing_detail).strip():
+            return int(existing_phase), str(existing_detail)
+
     phase = "UNKNOWN"
     phase_detail = None
 
@@ -326,6 +366,15 @@ def get_game_phase(row, league):
         phase = "PENALTIES"
         phase_detail = "PENALTIES"
 
+    elif (
+        "HALFTIME" in details
+        or "HALF TIME" in details
+        or "HALF-TIME" in details
+    ):
+
+        phase = "HALFTIME"
+        phase_detail = "HALFTIME"
+
     elif "EXTRA TIME" in details or "EXTRA-TIME" in details or "AET" in details:
 
         phase = "EXTRA_TIME"
@@ -335,16 +384,6 @@ def get_game_phase(row, league):
 
         phase = "OVERTIME"
         phase_detail = "OVERTIME"
-
-    elif "HALFTIME" in details or "HALF TIME" in details:
-
-        phase = "HALFTIME"
-        phase_detail = "HALFTIME"
-
-    elif "INTERMISSION" in details:
-
-        phase = "INTERMISSION"
-        phase_detail = "INTERMISSION"
 
     # ---------------------------------
     # GET NUMERIC PERIOD

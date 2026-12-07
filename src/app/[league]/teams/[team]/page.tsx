@@ -48,6 +48,8 @@ function GameHeader(props: {
             gap-1
         ">
 
+            {statusBadge}
+
             {badge && (
                 <Badge
                     title={badge.title}
