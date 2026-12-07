@@ -790,12 +790,39 @@ async def recover_completed_games(request: Request):
 
 
 def cached_response(content):
+
+    def sanitize_json(value):
+        if isinstance(value, dict):
+            return {
+                key: sanitize_json(item)
+                for key, item in value.items()
+            }
+
+        if isinstance(value, (list, tuple)):
+            return [
+                sanitize_json(item)
+                for item in value
+            ]
+
+        if isinstance(value, (float, np.floating)):
+            return float(value) if np.isfinite(value) else None
+
+        if isinstance(value, np.integer):
+            return int(value)
+
+        if pd.isna(value):
+            return None
+
+        return value
+
+    safe_content = sanitize_json(content)
+
     return JSONResponse(
-        content=jsonable_encoder(content),
+        content=jsonable_encoder(safe_content),
         headers={
             "Cache-Control": "no-store",
             "Cloudflare-CDN-Cache-Control": "no-store",
-        }
+        },
     )
 
 
@@ -848,12 +875,12 @@ def warm_cache(version: int):
         print(f"[WARM +{elapsed:.2f}s] {message}", flush=True)
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
-    start = (today - timedelta(days=60)).isoformat()
-    end = (today + timedelta(days=60)).isoformat()
+    start = (today - timedelta(days=120)).isoformat()
+    end = (today + timedelta(days=120)).isoformat()
 
     # Only get first week of game previews either way
-    preview_start = (today - timedelta(days=14)).isoformat()
-    preview_end = (today + timedelta(days=14)).isoformat()
+    preview_start = (today - timedelta(days=60)).isoformat()
+    preview_end = (today + timedelta(days=60)).isoformat()
 
     print("DEBUG: NEW WARM_CACHE VERSION RUNNING", flush=True)
     print(f"DEBUG: API URL = {base_url}", flush=True)
@@ -2429,33 +2456,91 @@ async def team(league: str, team_slug: str, request: Request):
             opponent_score = latest_game["home_score"]
             team_full_name = latest_game["away_full_name"]
 
-        # Get existing regular season record
-        if is_home:
-            wins = int(latest_game["home_season_wins"])
-            losses = int(latest_game["home_season_losses"])
-            point_diff = int(latest_game["home_season_point_diff"])
+        # ---------------------------------
+        # CALCULATE CURRENT SEASON RECORD
+        # ---------------------------------
+
+        # Only count completed regular season games
+        season_games = team_games[
+            team_games["season"] == season
+        ].copy()
+
+        if "season_type" in season_games.columns:
+            season_games = season_games[
+                season_games["season_type"] == 2
+            ].copy()
+        elif "is_postseason" in season_games.columns:
+            season_games = season_games[
+                season_games["is_postseason"] == 0
+            ].copy()
+
+        # Determine which side the team played on
+        if team_id:
+            home_mask = (
+                season_games["home_id"].astype(str) == str(team_id)
+            )
+            away_mask = (
+                season_games["away_id"].astype(str) == str(team_id)
+            )
         else:
-            wins = int(latest_game["away_season_wins"])
-            losses = int(latest_game["away_season_losses"])
-            point_diff = int(latest_game["away_season_point_diff"])
+            home_mask = (
+                season_games["home_full_name"] == team_full_name
+            )
+            away_mask = (
+                season_games["away_full_name"] == team_full_name
+            )
 
-        # Only update record for regular season games
-        if "season_type" in latest_game.index:
-            is_regular_season = latest_game["season_type"] == 2
-        elif "season_id" in latest_game.index:
-            is_regular_season = latest_game["season_id"] % 3 == 2
-        else:
-            is_regular_season = latest_game["is_postseason"] == 0
+        # Get the team's score and opponent's score for every game
+        season_games["team_score"] = np.where(
+            home_mask,
+            season_games["home_score"],
+            season_games["away_score"],
+        )
 
-        if is_regular_season:
+        season_games["opponent_score"] = np.where(
+            home_mask,
+            season_games["away_score"],
+            season_games["home_score"],
+        )
 
-            point_diff += int(team_score) - int(opponent_score)
+        # Ensure scores are numeric
+        season_games["team_score"] = pd.to_numeric(
+            season_games["team_score"],
+            errors="coerce",
+        )
 
-            if team_score > opponent_score:
-                wins += 1
+        season_games["opponent_score"] = pd.to_numeric(
+            season_games["opponent_score"],
+            errors="coerce",
+        )
 
-            elif team_score < opponent_score:
-                losses += 1
+        # Exclude games with missing scores
+        season_games = season_games.dropna(
+            subset=["team_score", "opponent_score"]
+        )
+
+        # Calculate record
+        wins = int(
+            (season_games["team_score"] > season_games["opponent_score"]).sum()
+        )
+
+        losses = int(
+            (season_games["team_score"] < season_games["opponent_score"]).sum()
+        )
+
+        point_diff = int(
+            (
+                season_games["team_score"] -
+                season_games["opponent_score"]
+            ).sum()
+        )
+
+        print(
+            f"TEAM RECORD DEBUG {league} / {team_full_name}: "
+            f"Season={season}, Games={len(season_games)}, "
+            f"Record={wins}-{losses}, Point Diff={point_diff}",
+            flush=True,
+        )
 
     # ---------------------------------
     # RECENT & UPCOMING GAMES
