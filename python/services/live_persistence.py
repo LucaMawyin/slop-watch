@@ -28,6 +28,7 @@ def persist_completed_game(
     game_id,
     home_score,
     away_score,
+    game_data=None,
     game_phase=None,
     phase_detail=None,
     slot="primary",
@@ -88,12 +89,63 @@ def persist_completed_game(
             raise RuntimeError("Raw dataset has no game_id column")
 
         raw_ids = raw["game_id"].apply(normalize_game_id)
+        game_id_normalized = normalize_game_id(game_id)
 
-        matches = raw_ids == normalize_game_id(game_id)
+        matches = raw_ids == game_id_normalized
 
         if not matches.any():
-            raise ValueError(
-                f"Game {game_id} was not found in {league} raw dataset"
+
+            # Game doesnt exist so insert it
+            if not isinstance(game_data, dict) or not game_data:
+                raise ValueError(
+                    f"Cannot insert game {game_id}: missing game metadata"
+                )
+
+            new_game = pd.DataFrame([game_data])
+
+            # Preserve existing raw CSV columns
+            new_game = new_game.reindex(columns=raw.columns)
+
+            # Normalize date to format expected by process_league
+            if "date" in new_game.columns and pd.notna(new_game.at[0, "date"]):
+                parsed_date = pd.to_datetime(
+                    new_game.at[0, "date"],
+                    utc=True,
+                    errors="raise",
+                )
+
+                new_game.at[0, "date"] = parsed_date.strftime(
+                    "%Y-%m-%d %H:%M:%S%z"
+                )
+
+            new_game["game_id"] = game_id_normalized
+            new_game["home_score"] = home_score
+            new_game["away_score"] = away_score
+
+            raw = pd.concat(
+                [raw, new_game],
+                ignore_index=True,
+            )
+
+            print(
+                f"PERSIST: inserted game {game_id} into {league} raw dataset",
+                flush=True,
+            )
+
+        else:
+
+            print(
+                f"PERSIST: updating existing game {game_id} in {league}",
+                flush=True,
+            )
+
+        # Recalculate matches after inserting
+        raw_ids = raw["game_id"].apply(normalize_game_id)
+        matches = raw_ids == game_id_normalized
+
+        if not matches.any():
+            raise RuntimeError(
+                f"Game {game_id} missing after insertion"
             )
 
         # ---------------------------------

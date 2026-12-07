@@ -826,6 +826,13 @@ export default function PreviewPage({ params }: Props) {
                                         const won = teamScore > opponentScore;
                                         const tie = teamScore === opponentScore;
 
+                                        const statusBadgeClassName = `
+                                            bg-transparent
+                                            border-none
+                                            px-0!
+                                        `;
+                                        const statusBadge = getStatusBadge(recent_game, now, statusBadgeClassName);
+
                                         return (
                                             <Link
                                                 key={recent_game.game_id}
@@ -856,7 +863,7 @@ export default function PreviewPage({ params }: Props) {
                                                             year: "numeric",
                                                         })}
                                                     </div>
-                                                    <div className="text-sm">
+                                                    <div className="text-sm flex flex-row items-center gap-2">
                                                         <span
                                                             className={
                                                                 won
@@ -867,8 +874,12 @@ export default function PreviewPage({ params }: Props) {
                                                             }
                                                         >
                                                             {won ? "W" : tie ? "T" : "L"}
-                                                        </span>{" "}
-                                                        {teamScore} - {opponentScore}
+                                                        </span>
+                                                        <span>
+                                                            {teamScore} - {opponentScore}
+                                                        </span>
+                                                        
+                                                        {statusBadge}
                                                     </div>
 
                                                     <div className="text-xs text-zinc-500">
@@ -964,6 +975,13 @@ export default function PreviewPage({ params }: Props) {
                                         const won = teamScore > opponentScore;
                                         const tie = teamScore === opponentScore;
 
+                                        const statusBadgeClassName = `
+                                            bg-transparent
+                                            border-none
+                                            px-0!
+                                        `;
+                                        const statusBadge = getStatusBadge(recent_game, now, statusBadgeClassName);
+
                                         return (
                                             <Link
                                                 key={recent_game.game_id}
@@ -994,7 +1012,7 @@ export default function PreviewPage({ params }: Props) {
                                                             year: "numeric",
                                                         })}
                                                     </div>
-                                                    <div className="text-sm">
+                                                    <div className="text-sm flex flex-row items-center gap-2">
                                                         <span
                                                             className={
                                                                 won
@@ -1005,8 +1023,12 @@ export default function PreviewPage({ params }: Props) {
                                                             }
                                                         >
                                                             {won ? "W" : tie ? "T" : "L"}
-                                                        </span>{" "}
-                                                        {teamScore} - {opponentScore}
+                                                        </span>
+                                                        <span>
+                                                            {teamScore} - {opponentScore}
+                                                        </span>
+                                                        
+                                                        {statusBadge}
                                                     </div>
 
                                                     <div className="text-xs text-zinc-500">

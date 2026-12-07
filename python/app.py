@@ -2853,6 +2853,21 @@ async def game(game_id: str, request: Request):
             "home_score": int(row["home_score"]),
             "away_score": int(row["away_score"]),
             "is_postseason": int(row["is_postseason"]),
+            "status": (
+                row.get("status")
+                if pd.notna(row.get("status"))
+                else None
+            ),
+            "game_phase": (
+                row.get("game_phase")
+                if pd.notna(row.get("game_phase"))
+                else None
+            ),
+            "phase_detail": (
+                row.get("phase_detail")
+                if pd.notna(row.get("phase_detail"))
+                else None
+            ),
             "season_type": (
                 int(row["season_type"])
                 if pd.notna(row["season_type"])
@@ -2904,6 +2919,21 @@ async def game(game_id: str, request: Request):
             "home_score": int(row["home_score"]),
             "away_score": int(row["away_score"]),
             "is_postseason": int(row["is_postseason"]),
+            "status": (
+                row.get("status")
+                if pd.notna(row.get("status"))
+                else None
+            ),
+            "game_phase": (
+                row.get("game_phase")
+                if pd.notna(row.get("game_phase"))
+                else None
+            ),
+            "phase_detail": (
+                row.get("phase_detail")
+                if pd.notna(row.get("phase_detail"))
+                else None
+            ),
             "season_type": (
                 int(row["season_type"])
                 if pd.notna(row["season_type"])
@@ -3328,7 +3358,12 @@ async def game_score(game_id: str, request: Request):
         if cached_score is not None else None
     )
 
-    # Fall back to the older per-date cache for any missing fields
+    game_data = None
+
+    # ---------------------------------
+    # GET GAME METADATA AND CACHE FALLBACKS
+    # ---------------------------------
+
     date_cache_key = make_cache_key(
         "games",
         version,
@@ -3343,7 +3378,17 @@ async def game_score(game_id: str, request: Request):
 
     if cached_games is not None:
         for cached_game in cached_games:
+
             if str(cached_game.get("game_id")) == str(game_id):
+
+                # Preserve data for inserting missing raw CSV row
+                game_data = dict(cached_game)
+
+                print(
+                    f"GAME INSERT DEBUG {game_id}: {game_data}",
+                    flush=True,
+                )
+
                 if cached_home_score is None:
                     cached_home_score = cached_game.get("home_score")
 
@@ -3487,6 +3532,7 @@ async def game_score(game_id: str, request: Request):
                 game_id=game_id,
                 home_score=home_score,
                 away_score=away_score,
+                game_data=game_data,
                 game_phase=game_phase,
                 phase_detail=phase_detail,
                 slot=slot,
@@ -3642,6 +3688,7 @@ async def game_score(game_id: str, request: Request):
         "watchability_percentile": None,
         "slop_percentile": None,
     })
+
 
 @router.get("/api/teams")
 def teams(request: Request):
