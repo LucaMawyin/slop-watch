@@ -91,11 +91,6 @@ export default function Home() {
 
                 if (controller.signal.aborted) return;
 
-                console.log("Homepage games fetched:", {
-                    version: version ?? "active",
-                    count: data.length,
-                });
-
                 if (version !== null) {
                     currentVersion = version;
                 }

@@ -2268,10 +2268,31 @@ async def team(league: str, team_slug: str, request: Request):
         },
     )
 
+    refresh = (
+        request.query_params.get("refresh", "false").lower() == "true"
+    )
+
     cached = get_cached(cache_key)
 
-    if cached is not None:
+    # Normal request: return cached data
+    # Refresh request: check processed CSV
+    if cached is not None and not refresh:
+        print(
+            f"TEAM CACHE HIT: {league} / {team_slug}",
+            flush=True,
+        )
         return cached_response(cached)
+
+    if refresh:
+        print(
+            f"TEAM REFRESH: Rebuilding {league} / {team_slug}",
+            flush=True,
+        )
+    else:
+        print(
+            f"TEAM CACHE MISS: {league} / {team_slug}",
+            flush=True,
+        )
 
     if league not in SPORT_CONFIG:
         return JSONResponse(
@@ -2625,7 +2646,35 @@ async def team(league: str, team_slug: str, request: Request):
         "upcoming_games": upcoming_games,
     }
 
-    cache_result(request, cache_key, result)
+    # ---------------------------------
+    # COMPARE AGAINST EXISTING CACHE
+    # ---------------------------------
+
+    if refresh and cached is not None:
+
+        if result == cached:
+
+            print(
+                f"TEAM REFRESH: No changes detected for "
+                f"{league} / {team_slug}",
+                flush=True,
+            )
+
+            # Keep existing cached response
+            return cached_response(cached)
+
+        print(
+            f"TEAM REFRESH: Changes detected for "
+            f"{league} / {team_slug}. Updating cache.",
+            flush=True,
+        )
+
+    # Cache on miss or replace stale data
+    cache_result(
+        request,
+        cache_key,
+        result,
+    )
 
     return cached_response(result)
 

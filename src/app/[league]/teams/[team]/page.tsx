@@ -289,16 +289,20 @@ export default function TeamPage({ params }: Props) {
 
                 const { version } = await versionResponse.json() as any;
 
+                // Build team URL
                 const query = new URLSearchParams();
 
                 if (teamId) query.set("id", teamId);
 
                 query.set("version", String(version));
 
-                const response = await fetch(
-                    `${process.env.NEXT_PUBLIC_API_URL}/api/team/${league}/${slug}?${query}`,
-                    { signal: controller.signal }
-                );
+                const teamUrl =
+                    `${process.env.NEXT_PUBLIC_API_URL}/api/team/${league}/${slug}?${query}`;
+
+                // Fetch cached team data immediately
+                const response = await fetch(teamUrl, {
+                    signal: controller.signal,
+                });
 
                 if (!response.ok) {
                     throw new Error(
@@ -310,9 +314,47 @@ export default function TeamPage({ params }: Props) {
 
                 const data: Team = await response.json();
 
-                if (!controller.signal.aborted) {
-                    setTeam(data);
+                if (controller.signal.aborted) return;
+
+                // Display cached data immediately
+                setTeam(data);
+                setLoading(false);
+
+                // Refresh in background
+                try {
+                    const refreshUrl = new URL(teamUrl);
+                    refreshUrl.searchParams.set("refresh", "true");
+
+                    const refreshResponse = await fetch(
+                        refreshUrl.toString(),
+                        {
+                            cache: "no-store",
+                            signal: controller.signal,
+                        }
+                    );
+
+                    if (!refreshResponse.ok) {
+                        console.error(
+                            "Failed to refresh team data:",
+                            refreshResponse.status
+                        );
+                        return;
+                    }
+
+                    const refreshedData: Team = await refreshResponse.json();
+
+                    if (!controller.signal.aborted) {
+                        setTeam(refreshedData);
+                    }
+
+                } catch (error) {
+                    if (error instanceof Error && error.name === "AbortError") {
+                        return;
+                    }
+
+                    console.error("Background team refresh failed:", error);
                 }
+
             } catch (error) {
                 if (error instanceof Error && error.name === "AbortError") {
                     return;
@@ -327,6 +369,7 @@ export default function TeamPage({ params }: Props) {
                             : "An unexpected error occurred."
                     );
                 }
+
             } finally {
                 if (!controller.signal.aborted) {
                     setLoading(false);
