@@ -2264,14 +2264,42 @@ async def team(league: str, team_slug: str, request: Request):
 
     start_time = time.perf_counter()
 
+    # ---------------------------------
+    # VALIDATE REQUEST
+    # ---------------------------------
+
+    if league not in SPORT_CONFIG:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Unknown league: {league}"}
+        )
+
+    team_slug = slugify(team_slug)
+
+    if not team_slug:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Invalid team slug"}
+        )
+
     team_id = request.query_params.get("id")
+
+    if team_id is not None:
+        team_id = team_id.strip()
+
+        if not team_id:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "Invalid team ID"}
+            )
+
     team_name = unslugify(team_slug)
+
+    version = request.state.cache_version
 
     # ---------------------------------
     # CHECKING IF CACHED
     # ---------------------------------
-
-    version = request.state.cache_version
 
     cache_key = make_cache_key(
         "team",
@@ -2288,26 +2316,98 @@ async def team(league: str, team_slug: str, request: Request):
     if cached is not None:
         return cached_response(cached)
 
-    if league not in SPORT_CONFIG:
-        return JSONResponse(
-            status_code=400,
-            content={"error": f"Unknown league: {league}"}
-        )
+    # ---------------------------------
+    # LOAD PROCESSED DATASET
+    # ---------------------------------
 
     _, processed_path = get_dataset_paths(
         league,
         request.state.dataset_slot,
     )
 
-    processed = await run_in_threadpool(
-        pd.read_csv,
-        processed_path,
-    )
+    try:
+        processed = await run_in_threadpool(
+            pd.read_csv,
+            processed_path,
+            dtype={
+                "game_id": str,
+                "home_id": str,
+                "away_id": str,
+            },
+        )
 
-    processed["game_id"] = processed["game_id"].astype(str).str.replace(
-        r"\.0$",
-        "",
-        regex=True
+    except Exception as e:
+        print(
+            f"TEAM DATA ERROR: Could not read {processed_path}: {e}",
+            flush=True,
+        )
+
+        return JSONResponse(
+            status_code=500,
+            content={"error": "Could not load team dataset"}
+        )
+
+    # ---------------------------------
+    # VALIDATE DATASET COLUMNS
+    # ---------------------------------
+
+    required_columns = {
+        "game_id",
+        "date",
+        "home_id",
+        "away_id",
+        "home_name",
+        "away_name",
+        "home_full_name",
+        "away_full_name",
+        "home_last_game_id",
+        "away_last_game_id",
+        "actual_slop",
+        "season",
+        "home_badness",
+        "away_badness",
+        "home_score",
+        "away_score",
+        "home_season_wins",
+        "home_season_losses",
+        "home_season_point_diff",
+        "away_season_wins",
+        "away_season_losses",
+        "away_season_point_diff",
+        "is_postseason",
+    }
+
+    missing_columns = required_columns - set(processed.columns)
+
+    if missing_columns:
+        print(
+            f"TEAM DATA VALIDATION FAILED: "
+            f"{league.upper()} missing columns: "
+            f"{sorted(missing_columns)}",
+            flush=True,
+        )
+
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": "Processed dataset is missing required columns",
+                "missing_columns": sorted(missing_columns),
+            }
+        )
+
+    if processed.empty:
+        return JSONResponse(
+            status_code=404,
+            content={"error": "No team data found"}
+        )
+
+    # ---------------------------------
+    # NORMALIZE DATA
+    # ---------------------------------
+
+    processed["game_id"] = (
+        processed["game_id"]
+        .apply(normalize_game_id)
     )
 
     processed = processed.drop_duplicates(
@@ -2317,35 +2417,36 @@ async def team(league: str, team_slug: str, request: Request):
 
     processed["home_last_game_id"] = (
         processed["home_last_game_id"]
-        .astype(str)
-        .str.replace(r"\.0$", "", regex=True)
+        .apply(normalize_game_id)
     )
 
     processed["away_last_game_id"] = (
         processed["away_last_game_id"]
-        .astype(str)
-        .str.replace(r"\.0$", "", regex=True)
+        .apply(normalize_game_id)
     )
 
     processed["date"] = pd.to_datetime(
         processed["date"],
-        utc=True
+        utc=True,
+        errors="coerce",
     )
+
 
     # ---------------------------------
     # RESOLVE TEAM FULL NAME
     # ---------------------------------
 
-    team_full_name = team_name
+    team_full_name = None
 
     if team_id:
-        team_games = processed[
-            (processed["home_id"].astype(str) == str(team_id)) |
-            (processed["away_id"].astype(str) == str(team_id))
+
+        team_matches = processed[
+            (processed["home_id"] == team_id) |
+            (processed["away_id"] == team_id)
         ].copy()
 
     else:
-        # Match against short names and full names
+
         home_matches = (
             processed["home_name"].fillna("").map(slugify) == team_slug
         ) | (
@@ -2358,21 +2459,63 @@ async def team(league: str, team_slug: str, request: Request):
             processed["away_full_name"].fillna("").map(slugify) == team_slug
         )
 
-        matches = processed[home_matches | away_matches]
+        team_matches = processed[
+            home_matches | away_matches
+        ].copy()
 
-        if not matches.empty:
-            first_match = matches.iloc[0]
+    # ---------------------------------
+    # VALIDATE TEAM EXISTS
+    # ---------------------------------
 
-            if home_matches.loc[first_match.name]:
-                team_full_name = first_match["home_full_name"]
-            else:
-                team_full_name = first_match["away_full_name"]
+    if team_matches.empty:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "error": f"Team not found: {team_slug}",
+                "league": league,
+            }
+        )
 
-        # Filter using the resolved full name
+    # ---------------------------------
+    # RESOLVE FULL TEAM NAME
+    # ---------------------------------
+
+    first_match = team_matches.iloc[0]
+
+    if team_id:
+
+        if first_match["home_id"] == team_id:
+            team_full_name = first_match["home_full_name"]
+        else:
+            team_full_name = first_match["away_full_name"]
+
+    else:
+
+        if slugify(str(first_match["home_name"])) == team_slug or (
+            slugify(str(first_match["home_full_name"])) == team_slug
+        ):
+            team_full_name = first_match["home_full_name"]
+        else:
+            team_full_name = first_match["away_full_name"]
+
+    if pd.isna(team_full_name) or not str(team_full_name).strip():
+        return JSONResponse(
+            status_code=500,
+            content={"error": "Could not resolve team full name"}
+        )
+
+    # ---------------------------------
+    # FILTER TEAM GAMES
+    # ---------------------------------
+
+    if team_id:
+        team_games = team_matches.copy()
+    else:
         team_games = processed[
             (processed["home_full_name"] == team_full_name) |
             (processed["away_full_name"] == team_full_name)
         ].copy()
+
 
     # Only completed games
     team_games = team_games[
@@ -2423,33 +2566,87 @@ async def team(league: str, team_slug: str, request: Request):
             opponent_score = latest_game["home_score"]
             team_full_name = latest_game["away_full_name"]
 
-        # Get existing regular season record
-        if is_home:
-            wins = int(latest_game["home_season_wins"])
-            losses = int(latest_game["home_season_losses"])
-            point_diff = int(latest_game["home_season_point_diff"])
+
+    # ---------------------------------
+    # CALCULATE CURRENT SEASON RECORD
+    # ---------------------------------
+
+    season_games = team_games[
+        team_games["season"] == season
+    ].copy()
+
+    if "season_type" in season_games.columns:
+
+        season_types = pd.to_numeric(
+            season_games["season_type"],
+            errors="coerce",
+        )
+
+        season_games = season_games[
+            season_types == 2
+        ].copy()
+
+    elif "season_id" in season_games.columns:
+
+        season_ids = pd.to_numeric(
+            season_games["season_id"],
+            errors="coerce",
+        )
+
+        season_games = season_games[
+            (season_ids % 3) == 2
+        ].copy()
+
+    else:
+
+        postseason = pd.to_numeric(
+            season_games["is_postseason"],
+            errors="coerce",
+        )
+
+        season_games = season_games[
+            postseason == 0
+        ].copy()
+
+    # Only count games with valid scores
+    season_games = season_games[
+        season_games["home_score"].notna()
+        & season_games["away_score"].notna()
+    ].copy()
+
+    wins = 0
+    losses = 0
+    point_diff = 0
+
+    for _, game in season_games.iterrows():
+
+        # Determine which side is this team
+        if team_id:
+            game_is_home = (
+                str(game["home_id"]) == str(team_id)
+            )
         else:
-            wins = int(latest_game["away_season_wins"])
-            losses = int(latest_game["away_season_losses"])
-            point_diff = int(latest_game["away_season_point_diff"])
+            game_is_home = (
+                game["home_full_name"] == team_full_name
+            )
 
-        # Only update record for regular season games
-        if "season_type" in latest_game.index:
-            is_regular_season = latest_game["season_type"] == 2
-        elif "season_id" in latest_game.index:
-            is_regular_season = latest_game["season_id"] % 3 == 2
+        if game_is_home:
+            team_score = int(game["home_score"])
+            opponent_score = int(game["away_score"])
         else:
-            is_regular_season = latest_game["is_postseason"] == 0
+            team_score = int(game["away_score"])
+            opponent_score = int(game["home_score"])
 
-        if is_regular_season:
+        # Update point differential
+        point_diff += team_score - opponent_score
 
-            point_diff += int(team_score) - int(opponent_score)
+        # Update win/loss record
+        if team_score > opponent_score:
+            wins += 1
 
-            if team_score > opponent_score:
-                wins += 1
+        elif team_score < opponent_score:
+            losses += 1
 
-            elif team_score < opponent_score:
-                losses += 1
 
     # ---------------------------------
     # RECENT & UPCOMING GAMES
