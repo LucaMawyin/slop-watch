@@ -6,11 +6,13 @@
 from sportsdataverse.nba import (
     espn_nba_schedule,
     espn_nba_game_team_statistics,
+    espn_nba_summary,
 )
 
 from sportsdataverse.wnba import (
     espn_wnba_schedule,
     espn_wnba_game_team_statistics,
+    espn_wnba_summary,
 )
 
 # ---------------------------------
@@ -20,11 +22,13 @@ from sportsdataverse.wnba import (
 from sportsdataverse.nfl import (
     espn_nfl_schedule,
     espn_nfl_game_team_statistics,
+    espn_nfl_summary,
 )
 
 from sportsdataverse.cfb import (
     espn_cfb_schedule,
     espn_cfb_game_team_statistics,
+    espn_cfb_summary,
 )
 
 # ---------------------------------
@@ -34,11 +38,13 @@ from sportsdataverse.cfb import (
 from sportsdataverse.nhl import (
     espn_nhl_schedule,
     espn_nhl_game_team_statistics,
+    espn_nhl_summary
 )
 
 from sportsdataverse.pwhl import (
     pwhl_schedule,
     pwhl_game_summary,
+    pwhl_player_box,
 )
 
 # ---------------------------------
@@ -48,6 +54,7 @@ from sportsdataverse.pwhl import (
 from sportsdataverse.mlb import (
     espn_mlb_schedule,
     espn_mlb_game_team_statistics,
+    espn_mlb_summary,
 )
 
 # ---------------------------------
@@ -428,6 +435,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_nba_schedule,
         "statistics_function": espn_nba_game_team_statistics,
+        "player_function": espn_nba_summary,
         "output": "data/raw/nba_games.csv",
         "processed_output": "data/processed/nba_games.csv",
         "extra_features": [
@@ -468,6 +476,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_wnba_schedule,
         "statistics_function": espn_wnba_game_team_statistics,
+        "player_function": espn_wnba_summary,
         "output": "data/raw/wnba_games.csv",
         "processed_output": "data/processed/wnba_games.csv",
         "extra_features": [
@@ -512,6 +521,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_nfl_schedule,
         "statistics_function": espn_nfl_game_team_statistics,
+        "player_function": espn_nfl_summary,
         "output": "data/raw/nfl_games.csv",
         "processed_output": "data/processed/nfl_games.csv",
         "extra_features": [
@@ -557,6 +567,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_cfb_schedule,
         "statistics_function": espn_cfb_game_team_statistics,
+        "player_function": espn_cfb_summary,
         "output": "data/raw/cfb_games.csv",
         "processed_output": "data/processed/cfb_games.csv",
         "extra_features": [
@@ -606,6 +617,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_nhl_schedule,
         "statistics_function": espn_nhl_game_team_statistics,
+        "player_function": espn_nhl_summary,
         "output": "data/raw/nhl_games.csv",
         "processed_output": "data/processed/nhl_games.csv",
         "extra_features": [
@@ -646,6 +658,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": pwhl_schedule,
         "statistics_function": pwhl_game_summary,
+        "player_function": pwhl_player_box,
         "output": "data/raw/pwhl_games.csv",
         "processed_output": "data/processed/pwhl_games.csv",
         "extra_features": [
@@ -685,6 +698,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_mlb_schedule,
         "statistics_function": espn_mlb_game_team_statistics,
+        "player_function": espn_mlb_summary,
         "output": "data/raw/mlb_games.csv",
         "processed_output": "data/processed/mlb_games.csv",
         "extra_features": [
@@ -725,6 +739,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_mls_summary,
+        "player_function": espn_mls_summary,
         "league": "usa.1",
         "output": "data/raw/mls_games.csv",
         "processed_output": "data/processed/mls_games.csv",
@@ -762,6 +777,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_epl_summary,
+        "player_function": espn_epl_summary,
         "league": "eng.1",
         "output": "data/raw/epl_games.csv",
         "processed_output": "data/processed/epl_games.csv",
@@ -799,6 +815,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_laliga_summary,
+        "player_function": espn_laliga_summary,
         "league": "esp.1",
         "output": "data/raw/laliga_games.csv",
         "processed_output": "data/processed/laliga_games.csv",
@@ -836,6 +853,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_seriea_summary,
+        "player_function": espn_seriea_summary,
         "league": "ita.1",
         "output": "data/raw/serie_a_games.csv",
         "processed_output": "data/processed/serie_a_games.csv",
@@ -873,6 +891,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_bundesliga_summary,
+        "player_function": espn_bundesliga_summary,
         "league": "ger.1",
         "output": "data/raw/bundesliga_games.csv",
         "processed_output": "data/processed/bundesliga_games.csv",
@@ -910,6 +929,7 @@ SPORT_CONFIG = {
         # Data
         "schedule_function": espn_soccer_scoreboard,
         "statistics_function": espn_ligue1_summary,
+        "player_function": espn_ligue1_summary,
         "league": "fra.1",
         "output": "data/raw/ligue_1_games.csv",
         "processed_output": "data/processed/ligue_1_games.csv",
