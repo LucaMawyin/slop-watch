@@ -324,3 +324,23 @@ def copy_cached(source_key: str, destination_key: str) -> bool:
     except redis.RedisError as e:
         print(f"Redis cache copy failed: {e}", flush=True)
         return False
+    
+
+def delete_cached(key: str) -> bool:
+    try:
+        deleted = cache.delete(key)
+
+        if deleted:
+            print(
+                f"REDIS CACHE INVALIDATED: {key}",
+                flush=True,
+            )
+
+        return deleted > 0
+
+    except redis.RedisError as e:
+        print(
+            f"Redis cache deletion failed: {e}",
+            flush=True,
+        )
+        return False

@@ -38,6 +38,7 @@ from services.cache import (
     get_cached,
     get_cached_many,
     set_cached,
+    delete_cached,
     get_active_version,
     set_active_version,
     get_dataset_slot,
@@ -495,6 +496,7 @@ async def recover_completed_games(request: Request):
         )
 
     slot = request.state.dataset_slot
+    version = request.state.cache_version
 
     # ---------------------------------
     # SCAN LIVE GAMES
@@ -745,6 +747,19 @@ async def recover_completed_games(request: Request):
                     games=games_to_persist,
                     slot=slot,
                 )
+
+                # ---------------------------------
+                # INVALIDATE TEAM CACHES
+                # ---------------------------------
+
+                for recovered_game in games_to_persist:
+
+                    invalidate_team_cache(
+                        league=league,
+                        game_id=recovered_game["game_id"],
+                        slot=slot,
+                        version=version,
+                    )
 
                 recovered_count += len(games_to_persist)
                 rebuilt_leagues.append(league)
@@ -3454,6 +3469,17 @@ async def game_score(game_id: str, request: Request):
             flush=True,
         )
 
+        # ---------------------------------
+        # INVALIDATE BOTH TEAM CACHES
+        # ---------------------------------
+
+        invalidate_team_cache(
+            league=league,
+            game_id=game_id,
+            slot=slot,
+            version=version,
+        )
+
         # Return immediately & do not execute any redis writes
         return cached_response({
             "game_id": int(game_id),
@@ -3636,11 +3662,84 @@ def slugify(value):
         ).replace(" ", "-")
     )
 
+
+def invalidate_team_cache(
+    league: str,
+    game_id: str,
+    slot: str,
+    version: int,
+):
+
+    _, processed_path = get_dataset_paths(league, slot)
+
+    processed = pd.read_csv(
+        processed_path,
+        dtype={"game_id": str},
+    )
+
+    processed["game_id"] = processed["game_id"].apply(
+        normalize_game_id
+    )
+
+    normalized_game_id = normalize_game_id(game_id)
+
+    completed = processed[
+        processed["game_id"] == normalized_game_id
+    ]
+
+    if completed.empty:
+        print(
+            f"TEAM CACHE INVALIDATION FAILED: "
+            f"Game {game_id} not found in processed CSV",
+            flush=True,
+        )
+        return
+
+    completed = completed.iloc[-1]
+
+    for side in ("home", "away"):
+
+        team_name = completed.get(f"{side}_name")
+        team_id = completed.get(f"{side}_id")
+
+        if pd.isna(team_name) or not team_name:
+            continue
+
+        team_slug = slugify(str(team_name))
+
+        team_ids = {None}
+
+        if pd.notna(team_id):
+            team_ids.add(normalize_game_id(team_id))
+
+        for cached_team_id in team_ids:
+
+            cache_key = make_cache_key(
+                "team",
+                version,
+                {
+                    "league": league,
+                    "team_slug": team_slug,
+                    "id": cached_team_id,
+                },
+            )
+
+            deleted = delete_cached(cache_key)
+
+            print(
+                f"TEAM CACHE INVALIDATION: "
+                f"{league} / {team_name} "
+                f"(id={cached_team_id}, deleted={deleted})",
+                flush=True,
+            )
+
+
 def unslugify(value):
     return " ".join(
         word.capitalize()
         for word in value.split("-")
     )
+
 
 app.include_router(router)
 
