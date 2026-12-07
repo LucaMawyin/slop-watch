@@ -143,12 +143,7 @@ export const getStatusBadge = (
                             : "border-zinc-700"
             }
         >
-            {isBreak ? (
-                <span className="flex items-center">
-                    <span className="h-2.5 w-0.5 rounded-full bg-zinc-400" />
-                    <span className="ml-0.5 h-2.5 w-0.5 rounded-full bg-zinc-400" />
-                </span>
-            ) : isLive ? (
+            {!isBreak && isLive && (
                 <span className="flex items-center gap-1.5">
                     <span className="
                         h-1.5
@@ -168,7 +163,7 @@ export const getStatusBadge = (
                     )}
                     
                 </span>
-            ) : null}
+            )}
         </Badge>
     );
 };
