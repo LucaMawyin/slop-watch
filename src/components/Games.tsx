@@ -1326,7 +1326,8 @@ function GamesContent() {
                                             value === "slop" ||
                                             value === "watchability" ||
                                             value === "watchable-slop" ||
-                                            value === "overall"
+                                            value === "overall" ||
+                                            value === "live"
                                                 ? "desc"
                                                 : "asc"
                                         );
