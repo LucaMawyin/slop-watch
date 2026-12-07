@@ -127,9 +127,8 @@ function GameStats(
             const tie = teamScore === opponentScore;
 
             scoreContent = (
-                <p className="flex text-2xl font-semibold">
+                <p className="flex gap-3 text-2xl font-semibold">
                     <span className={`
-                        mr-4
                         ${
                             tie
                                 ? "text-yellow-500"
