@@ -236,7 +236,12 @@ export default function FeaturedGameCard({
 
                         {showScores && (
                             <div className="text-3xl font-semibold">
-                                {game.home_score ?? "-"}
+                                <span
+                                    key={`home-${game.home_score}`}
+                                    className="score-update"
+                                >
+                                    {game.home_score ?? "-"}
+                                </span>
                             </div>
                         )}
                     </div>
@@ -292,7 +297,12 @@ export default function FeaturedGameCard({
 
                         {showScores && (
                             <div className="text-3xl font-semibold">
-                                {game.away_score ?? "-"}
+                                <span
+                                    key={`away-${game.away_score}`}
+                                    className="score-update"
+                                >
+                                    {game.away_score ?? "-"}
+                                </span>
                             </div>
                         )}
                     </div>
