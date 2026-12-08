@@ -230,7 +230,7 @@ export default function PreviewPage({ params }: Props) {
 
         const interval = setInterval(
             updateScore,
-            10 * 1000
+            30 * 1000
         );
 
         return () => {

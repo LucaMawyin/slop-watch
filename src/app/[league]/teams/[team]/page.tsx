@@ -507,7 +507,7 @@ export default function TeamPage({ params }: Props) {
         // Update every minute
         const interval = setInterval(
             updateLiveGames,
-            10 * 1000
+            30 * 1000
         );
 
         return () => {

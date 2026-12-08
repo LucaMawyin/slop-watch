@@ -691,7 +691,7 @@ function GamesContent() {
         // Check for new games every 30 seconds
         const interval = setInterval(
             loadGames,
-            10 * 1000
+            30 * 1000
         );
 
         return () => {
@@ -827,7 +827,7 @@ function GamesContent() {
         // Refresh scores every minute
         const interval = setInterval(
             updateLiveGames,
-            10 * 1000
+            30 * 1000
         );
 
         return () => {
