@@ -1680,6 +1680,23 @@ def update_data_route(request: Request):
             )
 
             # Warm the candidate while keeping the old version active
+            print("UPDATE DATA: Starting candidate cache warm", flush=True)
+
+            warm_success = warm_cache(candidate_version)
+
+            if not warm_success:
+                return JSONResponse(
+                    status_code=500,
+                    content={
+                        "success": False,
+                        "message": (
+                            "Data updated, but cache warming failed. "
+                            "Previous version remains active."
+                        ),
+                        "candidate_version": candidate_version,
+                        "active_version": get_data_version(),
+                    },
+                )
 
             # Activate only after successful warming
             set_data_version(candidate_version)
@@ -1691,7 +1708,7 @@ def update_data_route(request: Request):
 
             return {
                 "success": True,
-                "message": "Data updated and new version activated.",
+                "message": "Data updated, cache warmed, and new version activated.",
                 "version": candidate_version,
             }
 
