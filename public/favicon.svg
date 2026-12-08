@@ -1,12 +1,18 @@
-
 <svg xmlns="http://www.w3.org/2000/svg"
      viewBox="0 0 508.031 508.031"
      width="256"
      height="256">
 
-  <g transform="translate(254 254) scale(0.825) rotate(25) translate(-254 -254)">
+    <rect
+    width="508.031"
+    height="508.031"
+    rx="17.5%"
+    ry="17.5%"
+    fill="#000000"
+    />
 
-    <!-- Solid white whistle with transparent circular chamber -->
+  <g transform="translate(244 240) scale(0.825) rotate(25) translate(-254 -254)">
+
     <path
       fill="#FAFAFA"
       fill-rule="evenodd"
