@@ -232,7 +232,7 @@ export default function SportPage() {
 
         loadGames();
 
-        const interval = setInterval(loadGames, 30 * 1000);
+        const interval = setInterval(loadGames, 5 * 60 * 1000);
 
         return () => {
             controller.abort();
@@ -341,7 +341,7 @@ export default function SportPage() {
 
         updateLiveGames();
 
-        const interval = setInterval(updateLiveGames, 30 * 1000);
+        const interval = setInterval(updateLiveGames, 60 * 1000);
 
         return () => {
             controller.abort();

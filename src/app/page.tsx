@@ -129,7 +129,7 @@ export default function Home() {
         // Check for new games every minute
         const interval = setInterval(
             () => loadGames(true),
-            30 * 1000
+            60 * 1000
         );
 
         return () => {
