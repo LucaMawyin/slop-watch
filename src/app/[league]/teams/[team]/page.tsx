@@ -127,7 +127,13 @@ function GameStats(
             const tie = teamScore === opponentScore;
 
             scoreContent = (
-                <p className="flex gap-3 text-2xl font-semibold">
+                <p className="
+                    flex 
+                    gap-3 
+                    text-2xl 
+                    font-semibold
+                    text-nowrap
+                ">
                     <span className={`
                         ${
                             tie
@@ -140,7 +146,10 @@ function GameStats(
                         {won ? "W" : tie ? "T" : "L"}
                     </span>
 
-                    <span className="text-white mr-2">
+                    <span className="
+                        text-white 
+                        mr-2 
+                    ">
                         {teamScore} - {opponentScore}
                     </span>
                 </p>
@@ -498,7 +507,7 @@ export default function TeamPage({ params }: Props) {
         // Update every minute
         const interval = setInterval(
             updateLiveGames,
-            30 * 1000
+            10 * 1000
         );
 
         return () => {
@@ -624,7 +633,6 @@ export default function TeamPage({ params }: Props) {
                                             flex 
                                             items-center 
                                             justify-center
-                                            bg-transparent
                                             border-none
                                             text-sm!
                                         `;

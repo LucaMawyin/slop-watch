@@ -209,9 +209,8 @@ export default function PreviewPage({ params }: Props) {
 
                     if (notificationId !== null) {
                         dismiss(notificationId);
+                        notify("Live score updated successfully.", "success");
                     }
-
-                    notify("Live score updated successfully.", "success");
                 }
             } catch (error) {
                 if (
@@ -231,7 +230,7 @@ export default function PreviewPage({ params }: Props) {
 
         const interval = setInterval(
             updateScore,
-            30 * 1000
+            10 * 1000
         );
 
         return () => {

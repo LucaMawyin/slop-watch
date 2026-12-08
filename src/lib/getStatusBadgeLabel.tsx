@@ -19,6 +19,7 @@ export const getStatusBadge = (
     game: Game,
     now: number,
     className?: string,
+    transparent = false,
 ) => {
     const isFinal =
         game.status === GAME_STATUSES.FINAL ||
@@ -108,21 +109,16 @@ export const getStatusBadge = (
             title={label}
             x={2}
             y={0.5}
-            className={`
-                rounded-md 
-                w-fit 
-                gap-1.5!
-                whitespace-nowrap
-                ${className}
-            `}
             bgColour={
-                isBreak
-                    ? "bg-zinc-800"
-                    : isLive
-                        ? "bg-green-950"
-                        : isFinal
-                            ? "bg-sky-950"
-                            : "bg-zinc-800"
+                transparent
+                    ? "bg-transparent"
+                    : isBreak
+                        ? "bg-zinc-800"
+                        : isLive
+                            ? "bg-green-950"
+                            : isFinal
+                                ? "bg-sky-950"
+                                : "bg-zinc-800"
             }
             textColour={
                 isBreak
@@ -133,15 +129,14 @@ export const getStatusBadge = (
                             ? "text-sky-400"
                             : "text-zinc-300"
             }
-            borderColour={
-                isBreak
-                    ? "border-zinc-600"
-                    : isLive
-                        ? "border-green-800"
-                        : isFinal
-                            ? "border-sky-800"
-                            : "border-zinc-700"
-            }
+            borderColour={"border-none"}
+            className={`
+                rounded-md 
+                w-fit 
+                gap-1.5!
+                whitespace-nowrap
+                ${className}
+            `}
         >
             {!isBreak && isLive && (
                 <span className="flex items-center gap-1.5">

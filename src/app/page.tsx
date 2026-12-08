@@ -129,7 +129,7 @@ export default function Home() {
         // Check for new games every minute
         const interval = setInterval(
             () => loadGames(true),
-            60 * 1000
+            30 * 1000
         );
 
         return () => {
@@ -239,7 +239,7 @@ export default function Home() {
 
         const interval = setInterval(
             updateLiveGames,
-            30 * 1000
+            10 * 1000
         );
 
         return () => {
@@ -255,7 +255,7 @@ export default function Home() {
 
         syncTime();
 
-        const interval = setInterval(syncTime, 30 * 1000);
+        const interval = setInterval(syncTime, 10 * 1000);
 
         return () => clearInterval(interval);
     }, []);

@@ -17,7 +17,6 @@ export default function Badge(props: {
                 paddingTop: `${props.y * 0.25}rem`,
                 paddingBottom: `${props.y * 0.25}rem`,
                 ...(props.colour && {
-                    borderColor: props.colour,
                     color: props.colour,
                     backgroundColor: `color-mix(in srgb, ${props.colour} 15%, transparent)`,
                 }),
@@ -33,7 +32,7 @@ export default function Badge(props: {
                 items-center
                 text-center
                 gap-2
-                ${props.borderColour ?? "border-zinc-700"}
+                ${props.borderColour ?? "border-none"}
                 ${props.bgColour ?? "bg-zinc-800"}
                 ${props.textColour ?? "text-zinc-200"}
                 ${props.className}
