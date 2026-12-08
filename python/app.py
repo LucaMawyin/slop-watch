@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import traceback
-from services.json import json_safe
+import json
 
 
 from config.sports import (
@@ -33,6 +33,7 @@ from services.update_data import update_all_data, update_all_models
 from services.teams import get_teams
 from services.predict import predict
 from services.live import get_live_score
+from services.json import json_safe
 from services.cache import (
     make_cache_key,
     get_cached,
@@ -60,11 +61,15 @@ from services.dataset import (
     upgrade_dataset_reader,
     end_dataset_write,
 )
-
 from services.live_persistence import (
     persist_completed_game,
     persist_completed_games_batch,
     normalize_game_id,
+)
+from services.update_metadata import (
+    get_metadata,
+    update_metadata,
+    current_timestamp,
 )
 
 LIVE_SCORE_CACHE_SECONDS = 30
@@ -432,6 +437,38 @@ def is_final_game_status(status):
 
 
 
+def log_request_data_state(request: Request, version: int, slot: str):
+
+    try:
+        metadata = get_metadata() or {}
+
+        model_versions = get_model_versions(version) or {}
+
+        last_data_update = metadata.get("last_data_update", "Unknown")
+        last_model_update = metadata.get("last_model_update", "Unknown")
+        last_cache_warm = metadata.get("last_cache_warm", "Unknown")
+
+        print(
+            f"\n"
+            f"[REQUEST STATE] {request.method} {request.url.path}\n"
+            f"  Cache Version:  {version}\n"
+            f"  Dataset Slot:   {slot}\n"
+            f"  Data Updated:   {last_data_update}\n"
+            f"  Models Updated: {last_model_update}\n"
+            f"  Cache Warmed:   {last_cache_warm}\n"
+            f"{'-' * 65}",
+            flush=True,
+        )
+
+    except Exception as exc:
+        # Metadata logging must never interfere with API requests.
+        print(
+            f"[REQUEST STATE] Failed to retrieve metadata: {exc}",
+            flush=True,
+        )
+
+
+
 @app.middleware("http")
 async def dataset_reader_middleware(request: Request, call_next):
 
@@ -462,8 +499,16 @@ async def dataset_reader_middleware(request: Request, call_next):
     request.state.cache_version = version
     request.state.dataset_slot = slot
 
-    # The request initially owns a reader lease.
+    # Log data/model/cache state for request
+    log_request_data_state(
+        request,
+        version,
+        slot,
+    )
+
+    # Request initially owns reader lease
     request.state.dataset_reader_released = False
+
 
     try:
         response = await call_next(request)
@@ -875,12 +920,12 @@ def warm_cache(version: int):
         print(f"[WARM +{elapsed:.2f}s] {message}", flush=True)
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
-    start = (today - timedelta(days=14)).isoformat()
-    end = (today + timedelta(days=14)).isoformat()
+    start = (today - timedelta(days=120)).isoformat()
+    end = (today + timedelta(days=120)).isoformat()
 
     # Only get first week of game previews either way
-    preview_start = (today - timedelta(days=7)).isoformat()
-    preview_end = (today + timedelta(days=7)).isoformat()
+    preview_start = (today - timedelta(days=60)).isoformat()
+    preview_end = (today + timedelta(days=60)).isoformat()
 
     print("DEBUG: NEW WARM_CACHE VERSION RUNNING", flush=True)
     print(f"DEBUG: API URL = {base_url}", flush=True)
@@ -1344,6 +1389,12 @@ def warm_cache(version: int):
     else:
         print("[WARM] ALL CACHE WARMING STEPS PASSED", flush=True)
 
+    if success:
+        update_metadata(
+            last_cache_warm=current_timestamp(),
+            data_version=str(version),
+        )
+
     return success
 
 @router.get("/api/version")
@@ -1699,7 +1750,10 @@ def update_data_route(request: Request):
                 )
 
             # Activate only after successful warming
-            set_data_version(candidate_version)
+            update_metadata(
+                last_data_update=current_timestamp(),
+                data_version=str(candidate_version),
+            )
 
             print(
                 f"UPDATE DATA: Activated version {candidate_version}",
@@ -1791,7 +1845,10 @@ def update_model_route(request: Request):
             promote_all_models(model_versions)
 
             # Activate only after promotion
-            set_data_version(candidate_version)
+            update_metadata(
+                last_model_update=current_timestamp(),
+                model_versions=model_versions,
+            )
 
             print(
                 f"UPDATE MODEL: Activated version {candidate_version}",

@@ -217,7 +217,10 @@ export default function FeaturedGameCard({
                             "
                         >
                             <span className="
-                                block 
+                                flex
+                                flex-1
+                                items-center
+                                justify-center
                                 w-full 
                                 min-w-0 
                                 whitespace-normal 
@@ -273,7 +276,10 @@ export default function FeaturedGameCard({
                             "
                         >
                             <span className="
-                                block 
+                                flex
+                                flex-1
+                                items-center
+                                justify-center
                                 w-full 
                                 min-w-0 
                                 whitespace-normal 
