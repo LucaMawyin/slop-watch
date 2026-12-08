@@ -85,6 +85,9 @@ def persist_completed_game(
             dtype={"game_id": str},
         )
 
+        if "phase_detail" in raw.columns:
+            raw["phase_detail"] = raw["phase_detail"].astype("object")
+
         if "game_id" not in raw.columns:
             raise RuntimeError("Raw dataset has no game_id column")
 
@@ -198,8 +201,13 @@ def persist_completed_game(
 
         if phase_detail is not None:
             if "phase_detail" not in raw.columns:
-                raw["phase_detail"] = None
+                raw["phase_detail"] = pd.Series(
+                    None,
+                    index=raw.index,
+                    dtype="object",
+                )
 
+            raw["phase_detail"] = raw["phase_detail"].astype("object")
             raw.loc[matches, "phase_detail"] = phase_detail
 
         # ---------------------------------
@@ -398,6 +406,9 @@ def persist_completed_games_batch(
             dtype={"game_id": str},
         )
 
+        if "phase_detail" in raw.columns:
+            raw["phase_detail"] = raw["phase_detail"].astype("object")
+
         if "game_id" not in raw.columns:
             raise RuntimeError("Raw dataset has no game_id column")
 
@@ -465,8 +476,13 @@ def persist_completed_games_batch(
 
             if game.get("phase_detail") is not None:
                 if "phase_detail" not in raw.columns:
-                    raw["phase_detail"] = None
+                    raw["phase_detail"] = pd.Series(
+                        None,
+                        index=raw.index,
+                        dtype="object",
+                    )
 
+                raw["phase_detail"] = raw["phase_detail"].astype("object")
                 raw.loc[matches, "phase_detail"] = game["phase_detail"]
 
             if league == "pwhl":
