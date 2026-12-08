@@ -489,23 +489,7 @@ export default function PreviewPage({ params }: Props) {
                                                 text-white
                                             ">
 
-                                                <div className="flex items-center gap-3">
-                                                    <span
-                                                        key={`home-${game.home_score}`}
-                                                        className="score-update"
-                                                    >
-                                                        {game.home_score}
-                                                    </span>
-
-                                                    <span>-</span>
-
-                                                    <span
-                                                        key={`away-${game.away_score}`}
-                                                        className="score-update"
-                                                    >
-                                                        {game.away_score}
-                                                    </span>
-                                                </div>
+                                                {game.home_score} - {game.away_score}
                                             </div>
                                         </>
                                     ) : (
@@ -575,21 +559,13 @@ export default function PreviewPage({ params }: Props) {
                                 text-white
                                 gap-8
                             ">
-                                <div
-                                    key={`home-${game.home_score}`}
-                                    className="w-0 flex-1 text-center score-update"
-                                >
+                                <div className="w-0 flex-1 text-center">
                                     {game.home_score}
                                 </div>
-
                                 <div>-</div>
-
-                                <div
-                                    key={`away-${game.away_score}`}
-                                    className="w-0 flex-1 text-center score-update"
-                                >
+                                <div className="w-0 flex-1 text-center">
                                     {game.away_score}
-                                </div>
+                                </div>   
                             </div>
 
                         </div>

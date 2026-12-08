@@ -737,22 +737,8 @@ export default function TeamPage({ params }: Props) {
                                                 ">
                                                     {statusBadge}
 
-                                                    <p className="flex items-center justify-center gap-3 text-4xl font-bold text-white!">
-                                                        <span
-                                                            key={`home-${game.home_score}`}
-                                                            className="score-update"
-                                                        >
-                                                            {game.home_score ?? "-"}
-                                                        </span>
-
-                                                        <span>-</span>
-
-                                                        <span
-                                                            key={`away-${game.away_score}`}
-                                                            className="score-update"
-                                                        >
-                                                            {game.away_score ?? "-"}
-                                                        </span>
+                                                    <p className="text-4xl font-bold text-white!">
+                                                        {game.home_score} - {game.away_score}
                                                     </p>
                                                 </div>
 
