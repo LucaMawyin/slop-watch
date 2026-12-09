@@ -579,9 +579,10 @@ export default function PreviewPage({ params }: Props) {
                         <div className="mt-5">
                             <Badge
                                 title={badge.title}
-                                x={3}
-                                y={1}
+                                x={2}
+                                y={0.75}
                                 colour={badge.colour}
+                                className="rounded-md"
                             />
                         </div>
                     )}

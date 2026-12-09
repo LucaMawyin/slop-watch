@@ -50,10 +50,10 @@ function GameHeader(props: {
             {badge && (
                 <Badge
                     title={badge.title}
-                    x={3}
-                    y={1}
+                    x={2}
+                    y={0.75}
                     colour={badge.colour}
-                    className="w-fit mb-1 text-nowrap"
+                    className="rounded-md w-fit mb-1 text-nowrap"
                 />
             )}
 
