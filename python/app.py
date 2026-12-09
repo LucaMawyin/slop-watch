@@ -624,7 +624,7 @@ async def recover_completed_games(request: Request):
                 return {
                     "result": "not_final",
                     "league": league,
-                    "game_id": game_id,
+                    "game_id": str(game_id),
                 }
 
             home_score = score.get("home_score")
@@ -634,13 +634,13 @@ async def recover_completed_games(request: Request):
                 return {
                     "result": "missing_scores",
                     "league": league,
-                    "game_id": game_id,
+                    "game_id": str(game_id),
                 }
 
             return {
                 "result": "completed",
                 "league": league,
-                "game_id": game_id,
+                "game_id": str(game_id),
                 "home_score": home_score,
                 "away_score": away_score,
                 "game_phase": score.get("game_phase"),
@@ -652,7 +652,7 @@ async def recover_completed_games(request: Request):
             return {
                 "result": "error",
                 "league": league,
-                "game_id": game_id,
+                "game_id": str(game_id),
                 "error": str(exc),
             }
 
@@ -920,8 +920,8 @@ def warm_cache(version: int):
         print(f"[WARM +{elapsed:.2f}s] {message}", flush=True)
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
-    start = (today - timedelta(days=60)).isoformat()
-    end = (today + timedelta(days=60)).isoformat()
+    start = (today - timedelta(days=120)).isoformat()
+    end = (today + timedelta(days=120)).isoformat()
 
     # Only get first week of game previews either way
     preview_start = (today - timedelta(days=30)).isoformat()
@@ -1118,19 +1118,13 @@ def warm_cache(version: int):
 
                 if preview_start <= game_date_str <= preview_end:
 
-                    normalized_date = (
-                        pd.Timestamp(game_date_str)
-                        .normalize()
-                        .isoformat()
-                    )
-
                     game_cache_key = make_cache_key(
                         "game",
                         version,
                         {
                             "game_id": str(game_id),
                             "league": league,
-                            "date": normalized_date,
+                            "date": game_date_str,
                         },
                     )
 
@@ -1166,7 +1160,6 @@ def warm_cache(version: int):
                 {
                     "league": league,
                     "team_slug": slug,
-                    "id": str(team_id) if team_id is not None else None,
                 },
             )
 
@@ -1749,7 +1742,9 @@ def update_data_route(request: Request):
                     },
                 )
 
-            # Activate only after successful warming
+            # Activate the newly warmed version
+            set_data_version(candidate_version)
+
             update_metadata(
                 last_data_update=current_timestamp(),
                 data_version=str(candidate_version),
@@ -1841,10 +1836,11 @@ def update_model_route(request: Request):
                     },
                 )
 
-            # Promote candidates only after successful warming
             promote_all_models(model_versions)
 
-            # Activate only after promotion
+            # Activate the newly warmed version
+            set_data_version(candidate_version)
+
             update_metadata(
                 last_model_update=current_timestamp(),
                 model_versions=model_versions,
@@ -2348,7 +2344,6 @@ async def team(league: str, team_slug: str, request: Request):
         {
             "league": league,
             "team_slug": team_slug,
-            "id": team_id,
         },
     )
 
@@ -2857,11 +2852,22 @@ async def game(game_id: str, request: Request):
     # ---------------------------------
 
     try:
-        game_date = pd.Timestamp(game_date).normalize()
+        parsed_date = pd.Timestamp(game_date)
+
+        if parsed_date.tzinfo is not None:
+            parsed_date = parsed_date.tz_convert(
+                ZoneInfo("America/Toronto")
+            )
+
+        date_key = parsed_date.strftime("%Y-%m-%d")
+
+        # Keep a normalized timestamp for the rest of the endpoint
+        game_date = parsed_date.normalize()
+
     except Exception:
         return JSONResponse(
             status_code=400,
-            content={"error": f"Invalid date"}
+            content={"error": "Invalid date"}
         )
 
     # ---------------------------------
@@ -2874,9 +2880,9 @@ async def game(game_id: str, request: Request):
         "game",
         version,
         {
-            "game_id": game_id,
+            "game_id": str(game_id),
             "league": league,
-            "date": game_date.isoformat(),
+            "date": date_key,
         },
     )
 
@@ -3173,8 +3179,6 @@ async def game_score(game_id: str, request: Request):
                 ZoneInfo("America/Toronto")
             ).strftime("%Y-%m-%d")
 
-        normalized_date = parsed_date.normalize()
-
     except Exception:
         return JSONResponse(
             status_code=400,
@@ -3405,9 +3409,9 @@ async def game_score(game_id: str, request: Request):
                 "game",
                 version,
                 {
-                    "game_id": game_id,
+                    "game_id": str(game_id),
                     "league": league,
-                    "date": normalized_date.isoformat(),
+                    "date": cache_date,
                 },
             )
 
@@ -3792,9 +3796,9 @@ async def game_score(game_id: str, request: Request):
         "game",
         version,
         {
-            "game_id": game_id,
+            "game_id": str(game_id),
             "league": league,
-            "date": normalized_date.isoformat(),
+            "date": cache_date,
         },
     )
 
