@@ -624,7 +624,7 @@ async def recover_completed_games(request: Request):
                 return {
                     "result": "not_final",
                     "league": league,
-                    "game_id": str(game_id),
+                    "game_id": game_id,
                 }
 
             home_score = score.get("home_score")
@@ -634,13 +634,13 @@ async def recover_completed_games(request: Request):
                 return {
                     "result": "missing_scores",
                     "league": league,
-                    "game_id": str(game_id),
+                    "game_id": game_id,
                 }
 
             return {
                 "result": "completed",
                 "league": league,
-                "game_id": str(game_id),
+                "game_id": game_id,
                 "home_score": home_score,
                 "away_score": away_score,
                 "game_phase": score.get("game_phase"),
@@ -652,7 +652,7 @@ async def recover_completed_games(request: Request):
             return {
                 "result": "error",
                 "league": league,
-                "game_id": str(game_id),
+                "game_id": game_id,
                 "error": str(exc),
             }
 
@@ -924,8 +924,8 @@ def warm_cache(version: int):
     end = (today + timedelta(days=60)).isoformat()
 
     # Only get first week of game previews either way
-    preview_start = (today - timedelta(days=30)).isoformat()
-    preview_end = (today + timedelta(days=30)).isoformat()
+    preview_start = (today - timedelta(days=14)).isoformat()
+    preview_end = (today + timedelta(days=14)).isoformat()
 
     print("DEBUG: NEW WARM_CACHE VERSION RUNNING", flush=True)
     print(f"DEBUG: API URL = {base_url}", flush=True)
@@ -2880,7 +2880,7 @@ async def game(game_id: str, request: Request):
         "game",
         version,
         {
-            "game_id": str(game_id),
+            "game_id": game_id,
             "league": league,
             "date": date_key,
         },
@@ -3409,7 +3409,7 @@ async def game_score(game_id: str, request: Request):
                 "game",
                 version,
                 {
-                    "game_id": str(game_id),
+                    "game_id": game_id,
                     "league": league,
                     "date": cache_date,
                 },
@@ -3796,7 +3796,7 @@ async def game_score(game_id: str, request: Request):
         "game",
         version,
         {
-            "game_id": str(game_id),
+            "game_id": game_id,
             "league": league,
             "date": cache_date,
         },
