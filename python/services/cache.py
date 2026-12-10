@@ -39,7 +39,18 @@ def make_cache_key(endpoint: str, version: int, params: dict):
 def get_cached(key: str):
 
     try:
+
+        print(
+            f"REDIS DEBUG: host={cache.connection_pool.connection_kwargs.get('host')} "
+            f"port={cache.connection_pool.connection_kwargs.get('port')} "
+            f"db={cache.connection_pool.connection_kwargs.get('db')} "
+            f"key={key}",
+            flush=True
+        )
+
         result = cache.get(key)
+
+        print(f"REDIS DEBUG: exists={result is not None}", flush=True)
 
         if result is None:
             print(f"REDIS CACHE MISS: {key}", flush=True)
