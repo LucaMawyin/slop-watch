@@ -20,6 +20,21 @@ cache = redis.Redis.from_url(
     max_connections=20,
 )
 
+def debug_redis_connection():
+    try:
+        info = cache.info("server")
+        dbsize = cache.dbsize()
+
+        print("========== REDIS CONNECTION DEBUG ==========", flush=True)
+        print(f"Redis version: {info.get('redis_version')}", flush=True)
+        print(f"Redis run ID: {info.get('run_id')}", flush=True)
+        print(f"Redis DB size: {dbsize}", flush=True)
+        print(f"Redis client: {cache.connection_pool.connection_kwargs}", flush=True)
+        print("=============================================", flush=True)
+
+    except Exception as e:
+        print(f"REDIS CONNECTION DEBUG FAILED: {e}", flush=True)
+
 def make_cache_key(endpoint: str, version: int, params: dict):
 
     normalized = json.dumps(
@@ -47,6 +62,8 @@ def get_cached(key: str):
             f"key={key}",
             flush=True
         )
+
+        debug_redis_connection()
 
         result = cache.get(key)
 
