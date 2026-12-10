@@ -50,13 +50,11 @@ def get_cached(key: str):
 
         result = cache.get(key)
 
-        print(f"REDIS DEBUG: exists={result is not None}", flush=True)
-
         if result is None:
-            print(f"REDIS CACHE MISS: {key}", flush=True)
-            return None
-
-        print(f"REDIS CACHE HIT: {key}", flush=True)
+            print(f"REDIS DIAGNOSTIC: MISS key={key}", flush=True)
+            print(f"REDIS DIAGNOSTIC: EXISTS={cache.exists(key)}", flush=True)
+        else:
+            print(f"REDIS DIAGNOSTIC: HIT key={key}", flush=True)
 
         return json.loads(result)
 
