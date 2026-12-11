@@ -2350,6 +2350,7 @@ async def team(league: str, team_slug: str, request: Request):
         {
             "league": league,
             "team_slug": team_slug,
+            "team_id": str(team_id) if team_id else None,
         },
     )
 
