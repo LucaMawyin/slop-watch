@@ -1187,12 +1187,14 @@ def warm_cache(version: int):
     def warm_team(team_data):
 
         league, team_name, team_id = team_data
-
         slug = slugify(team_name)
 
-        params = {
-            "version": version,
-        }
+        print(
+            f"[WARM REQUEST START] TEAM {league} / {team_name}",
+            flush=True,
+        )
+
+        params = {"version": version}
 
         if team_id:
             params["id"] = team_id
@@ -1201,7 +1203,7 @@ def warm_cache(version: int):
             f"{base_url}/api/team/{league}/{slug}",
             params=params,
             headers=headers,
-            timeout=(15, 300),
+            timeout=(5, 60),
         )
 
         response.raise_for_status()
@@ -1216,6 +1218,11 @@ def warm_cache(version: int):
 
         game_id, league, game_date = game_data
 
+        print(
+            f"[WARM REQUEST START] GAME {league} / {game_id}",
+            flush=True,
+        )
+
         response = requests.get(
             f"{base_url}/api/game/{game_id}",
             params={
@@ -1224,7 +1231,7 @@ def warm_cache(version: int):
                 "version": version,
             },
             headers=headers,
-            timeout=(15, 300),
+            timeout=(5, 60),
         )
 
         response.raise_for_status()
@@ -1293,7 +1300,7 @@ def warm_cache(version: int):
             time.perf_counter() - task_start
         ), last_error
 
-    with ThreadPoolExecutor(max_workers=8) as executor:
+    with ThreadPoolExecutor(max_workers=4) as executor:
 
         tasks = {}
 
