@@ -3537,11 +3537,6 @@ async def game_score(game_id: str, request: Request):
                 # Preserve data for inserting missing raw CSV row
                 game_data = dict(cached_game)
 
-                print(
-                    f"GAME INSERT DEBUG {game_id}: {game_data}",
-                    flush=True,
-                )
-
                 if cached_home_score is None:
                     cached_home_score = cached_game.get("home_score")
 

@@ -655,21 +655,6 @@ def get_live_score(
         league,
     )
 
-    print(
-        f"LIVE CLOCK DEBUG [{league}]:",
-        {
-            "clock": game.get("clock"),
-            "display_clock": game.get("display_clock"),
-            "game_status": game.get("game_status"),
-            "status_type_detail": game.get("status_type_detail"),
-            "status_type_short_detail": game.get("status_type_short_detail"),
-            "status_type_alt_detail": game.get("status_type_alt_detail"),
-            "status_detail": game.get("status_detail"),
-            "period": game.get("period"),
-            "status_period": game.get("status_period"),
-        }
-    )
-
     phase_remaining = get_phase_remaining(
         game=game,
         league=league,
