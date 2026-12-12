@@ -448,21 +448,21 @@ def log_request_data_state(request: Request, version: int, slot: str):
         last_cache_warm = metadata.get("last_cache_warm", "Unknown")
 
         print(
-            f"\n"
             f"[REQUEST STATE] {request.method} {request.url.path}\n"
             f"  Cache Version:  {version}\n"
             f"  Dataset Slot:   {slot}\n"
             f"  Data Updated:   {last_data_update}\n"
             f"  Models Updated: {last_model_update}\n"
             f"  Cache Warmed:   {last_cache_warm}\n"
-            f"{'-' * 65}",
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
     except Exception as exc:
         # Metadata logging must never interfere with API requests.
         print(
-            f"[REQUEST STATE] Failed to retrieve metadata: {exc}",
+            f"[REQUEST STATE] Failed to retrieve metadata: {exc}\n"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -1950,7 +1950,8 @@ async def process_league_games(
     print(
         f"{current_league}: "
         f"{len(cached_by_date)} cached dates, "
-        f"{len(missing_dates)} missing dates",
+        f"{len(missing_dates)} missing dates"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -3233,7 +3234,8 @@ async def game_score(game_id: str, request: Request):
 
             print(
                 f"SCORE {game_id}: returning Redis cache "
-                f"(completed={is_completed}, fresh={is_fresh})",
+                f"(completed={is_completed}, fresh={is_fresh})\n"
+                f"\n{'-' * 65}\n",
                 flush=True,
             )
 
@@ -3819,7 +3821,8 @@ async def game_score(game_id: str, request: Request):
 
     print(
         f"SCORE {game_id}: total took "
-        f"{time.perf_counter() - score_start:.3f}s",
+        f"{time.perf_counter() - score_start:.3f}s\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 

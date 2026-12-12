@@ -60,9 +60,11 @@ def get_cached(key: str):
         if result is None:
             print(f"REDIS DIAGNOSTIC: MISS key={key}", flush=True)
             print(f"REDIS DIAGNOSTIC: EXISTS={cache.exists(key)}", flush=True)
+            print(f"\n{'-' * 65}\n", flush=True)
             return None
         else:
             print(f"REDIS DIAGNOSTIC: HIT key={key}", flush=True)
+            print(f"\n{'-' * 65}\n", flush=True)
 
         return json.loads(result)
 
