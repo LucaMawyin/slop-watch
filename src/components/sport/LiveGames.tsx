@@ -36,31 +36,41 @@ export default function LiveGames({
     return (
         <section className="w-full space-y-5">
 
-            <div className="
-                flex
-                flex-col
-                items-start
-                gap-4
-                sm:flex-row
-                sm:items-end
-                sm:justify-between
-            ">
-                <h2 className="text-2xl font-bold">
+            <Link 
+                href={`/${category}/games`}
+                className="
+                    group
+                    flex
+                    gap-4
+                    flex-row
+                    justify-between
+                    hover:no-underline!
+                "
+            >
+
+                <h2 className="
+                    text-2xl 
+                    font-bold
+                    group-hover:text-white!
+                    group-hover:no-underline!
+                ">
                     Live {name} Games
                 </h2>
 
-                <Link
-                    href={`/${category}/games`}
+                <div
+                    
                     className="
+                        mt-1.5
                         shrink-0
                         text-sm
                         font-medium
                         transition
+                        group-hover:underline!
                     "
                 >
-                    All {name} Games →
-                </Link>
-            </div>
+                    View All →
+                </div>
+            </Link>
 
             {loading ? (
                 <GamesSkeleton count={3} />

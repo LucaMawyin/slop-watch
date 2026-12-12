@@ -665,65 +665,24 @@ export default function TeamPage({ params }: Props) {
                                                 "
                                             >
                                                 <div className="
-                                                    w-full
                                                     flex 
-                                                    justify-between
-                                                    
+                                                    items-center 
+                                                    justify-between 
+                                                    gap-4
                                                 ">
                                                     <GameHeader
                                                         game={game}
                                                         team={team}
                                                         now={now}
                                                     />
-
-                                                    <div className="
-                                                        mt-2 
-                                                        flex 
-                                                        sm:hidden
-                                                        text-center
-                                                        items-center
-                                                        gap-4
-                                                    ">
-                                                        <div>
-                                                            <p className="text-xs">
-                                                                Slop
-                                                            </p>
-
-                                                            <p
-                                                                className="text-lg font-semibold"
-                                                                style={{
-                                                                    color: game.slop_percentile !== null
-                                                                        ? getHeatColour(game.slop_percentile)
-                                                                        : undefined,
-                                                                }}
-                                                            >
-                                                                {game.slop_percentile !== null
-                                                                    ? `${(game.slop_percentile * 100).toFixed(1)}%`
-                                                                    : "—"}
-                                                            </p>
-                                                        </div>
-
-                                                        <div>
-                                                            <p className="text-xs">
-                                                                Watchability
-                                                            </p>
-
-                                                            <p
-                                                                className="text-lg font-semibold"
-                                                                style={{
-                                                                    color: game.watchability_percentile !== null
-                                                                        ? getHeatColour(1 - game.watchability_percentile)
-                                                                        : undefined,
-                                                                }}
-                                                            >
-                                                                {game.watchability_percentile !== null
-                                                                    ? `${(game.watchability_percentile * 100).toFixed(1)}%`
-                                                                    : "—"}
-                                                            </p>
-                                                        </div>
-                                                    </div>
-                                               
+                                                    
+                                                    <GameStats
+                                                        slop={game.slop_percentile}
+                                                        watchability={game.watchability_percentile}
+                                                        showScores={false}
+                                                    />                                                    
                                                 </div>
+
 
 
                                                 {/* Live Score */}
@@ -838,7 +797,7 @@ export default function TeamPage({ params }: Props) {
                                                     animationDelay: `${(index % 3) * 50}ms`,
                                                 }}
                                             >
-
+                                                {/** */}
                                                 <GameHeader
                                                     game={game}
                                                     team={team}

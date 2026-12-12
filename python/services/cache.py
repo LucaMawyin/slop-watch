@@ -55,16 +55,6 @@ def get_cached(key: str):
 
     try:
 
-        print(
-            f"REDIS DEBUG: host={cache.connection_pool.connection_kwargs.get('host')} "
-            f"port={cache.connection_pool.connection_kwargs.get('port')} "
-            f"db={cache.connection_pool.connection_kwargs.get('db')} "
-            f"key={key}",
-            flush=True
-        )
-
-        debug_redis_connection()
-
         result = cache.get(key)
 
         if result is None:

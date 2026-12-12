@@ -195,19 +195,42 @@ export default function SportTeams({
                     <div className="space-y-10">
                         {groupedTeams.map(({ league, teams: leagueTeams, total }) => (
                             <div key={league} className="space-y-4">
-                                <div className="flex flex-row items-center justify-between">
-                                    <h3 className="text-xl font-semibold">
-                                        {leagueConfig.find((item) => item.id === league)?.name ?? league}
-                                    </h3>
-                                    {isSportPage && (
-                                        <Link
-                                            className="shrink-0 text-sm font-medium transition"
-                                            href={`${league}`}
+                                {isSportPage && (
+                                    <Link 
+                                        href={`${league}`}
+                                        className="
+                                            group
+                                            flex
+                                            gap-4
+                                            flex-row
+                                            justify-between
+                                            hover:no-underline!
+                                        "
+                                    >
+                                        <h3 className="
+                                            text-xl 
+                                            font-semibold
+                                            group-hover:text-white!
+                                            group-hover:no-underline!
+                                        ">
+                                            {leagueConfig.find((item) => item.id === league)?.name ?? league}
+                                        </h3>
+
+                                        
+                                        <div
+                                            className="
+                                                mt-1.5
+                                                shrink-0
+                                                text-sm
+                                                font-medium
+                                                transition
+                                                group-hover:underline!
+                                            "
                                         >
                                             View {leagueConfig.find((item) => item.id === league)?.name ?? league} →
-                                        </Link>
-                                    )}
-                                </div>
+                                        </div>
+                                    </Link>
+                                )}
 
 
                                 <div
@@ -251,7 +274,7 @@ export default function SportTeams({
                                                 displayName={team.full_name}
                                             />
 
-                                            <span className="font-medium text-zinc-200">
+                                            <span className="font-medium">
                                                 {team.full_name}
                                             </span>
                                         </Link>

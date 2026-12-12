@@ -38,31 +38,41 @@ export default function UpcomingGames({
     return (
         <section className="space-y-5 w-full">
 
-            <div className="
-                flex
-                flex-col
-                items-start
-                gap-4
-                sm:flex-row
-                sm:items-end
-                sm:justify-between
-            ">
-                <h2 className="mt-1 text-2xl font-bold tracking-tight text-white">
+            <Link 
+                href={category ? `/${category}/games` : "/games"}
+                className="
+                    group
+                    flex
+                    gap-4
+                    flex-row
+                    justify-between
+                    hover:no-underline!
+                "
+            >
+
+                <h2 className="
+                    text-2xl 
+                    font-bold
+                    group-hover:text-white!
+                    group-hover:no-underline!
+                ">
                     Upcoming{name ? ` ${name}` : ""} Games
                 </h2>
 
-                <Link
-                    href={category ? `/${category}/games` : "/games"}
+                <div
+                    
                     className="
+                        mt-1.5
                         shrink-0
                         text-sm
                         font-medium
                         transition
+                        group-hover:underline!
                     "
                 >
-                    All{name ? ` ${name}` : ""} Games →
-                </Link>
-            </div>
+                    View All →
+                </div>
+            </Link>
 
             {loading ? (
                 <GamesSkeleton count={6} />

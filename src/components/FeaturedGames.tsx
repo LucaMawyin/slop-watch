@@ -29,33 +29,41 @@ export default function FeaturedGames({
         <section className="space-y-5">
 
             {/* Section heading */}
-            <div className="
-                flex
-                flex-col
-                items-start
-                gap-4
-                sm:flex-row
-                sm:items-end
-                sm:justify-between
-            ">
+            <Link 
+                href="/games"
+                className="
+                    group
+                    flex
+                    gap-4
+                    flex-row
+                    justify-between
+                    hover:no-underline!
+                "
+            >
 
-
-                <h2 className="text-2xl font-bold">
+                <h2 className="
+                    text-2xl 
+                    font-bold
+                    group-hover:text-white!
+                    group-hover:no-underline!
+                ">
                     Live Slop
                 </h2>
 
-                <Link
-                    href="/games"
+                <div
+                    
                     className="
+                        mt-1.5
                         shrink-0
                         text-sm
                         font-medium
                         transition
+                        group-hover:underline!
                     "
                 >
-                    All Games →
-                </Link>
-            </div>
+                    View All →
+                </div>
+            </Link>
 
             {/* Featured games */}
             {featuredGames.length > 0 ? (

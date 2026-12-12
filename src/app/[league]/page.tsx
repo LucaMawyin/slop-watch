@@ -383,27 +383,7 @@ export default function SportPage() {
                     name={name}
                     loading={loading}
                 />
-                <button
-                    onClick={() => router.push(`${category ? `/${category}/games` : "/games"}`)}
-                    className="
-                        rounded-lg
-                        border
-                        border-zinc-800
-                        bg-zinc-900
-                        px-5
-                        py-2.5
-                        text-sm
-                        font-medium
-                        text-zinc-200
-                        transition
-                        hover:border-zinc-700
-                        hover:bg-zinc-800
-                        w-full
-                        sm:w-fit
-                    "
-                >
-                    Show All {name} Games
-                </button>    
+
             </div>
 
             <SportTeams
