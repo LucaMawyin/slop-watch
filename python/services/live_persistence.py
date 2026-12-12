@@ -130,18 +130,6 @@ def persist_completed_game(
                 ignore_index=True,
             )
 
-            print(
-                f"PERSIST: inserted game {game_id} into {league} raw dataset",
-                flush=True,
-            )
-
-        else:
-
-            print(
-                f"PERSIST: updating existing game {game_id} in {league}",
-                flush=True,
-            )
-
         # Recalculate matches after inserting
         raw_ids = raw["game_id"].apply(normalize_game_id)
         matches = raw_ids == game_id_normalized
