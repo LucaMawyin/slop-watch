@@ -1,5 +1,6 @@
 "use client";
 
+import AutoFitText from "@/components/AutoFitText";
 import Badge from "@/components/Badge";
 import ShowMoreButton from "@/components/ShowMoreButton";
 import TeamLogo from "@/components/TeamLogo";
@@ -584,23 +585,20 @@ export default function TeamPage({ params }: Props) {
                             displayName={displayTeamName}
                         />
 
-                        <div>
+                        <div className="min-w-0 flex-1">
                             <Link
                                 href={`/${league}`}
-                                className="
-                                    mb-1 
-                                    block
-                                    w-fit 
-                                    font-medium 
-                                    text-zinc-400 
-                                "
+                                className="mb-1 block w-fit font-medium text-zinc-400"
                             >
                                 {leagues.find((item) => item.id === league)?.name ?? league}
                             </Link>
 
-                            <h1 className="text-4xl font-bold">
+                            <AutoFitText
+                                minFontSize={16}
+                                maxFontSize={36}
+                            >
                                 {displayTeamName}
-                            </h1>
+                            </AutoFitText>
                         </div>
                     </div>
                 </div>
