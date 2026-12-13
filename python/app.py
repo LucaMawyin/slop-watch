@@ -920,11 +920,11 @@ def warm_cache(version: int):
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
     start = (today - timedelta(days=60)).isoformat()
-    end = (today + timedelta(days=60)).isoformat()
+    end = (today + timedelta(days=90)).isoformat()
 
     # Only get first week of game previews either way
-    preview_start = (today - timedelta(days=14)).isoformat()
-    preview_end = (today + timedelta(days=14)).isoformat()
+    preview_start = (today - timedelta(days=30)).isoformat()
+    preview_end = (today + timedelta(days=30)).isoformat()
 
     print("DEBUG: NEW WARM_CACHE VERSION RUNNING", flush=True)
     print(f"DEBUG: API URL = {base_url}", flush=True)
