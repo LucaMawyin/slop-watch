@@ -119,22 +119,24 @@ def end_dataset_write(slot: str):
         _writing_slots.remove(slot)
         _reader_condition.notify_all()
 
-def upgrade_dataset_reader(slot: str, timeout: int = 300):
 
+def upgrade_dataset_reader(slot: str, timeout: int = 300):
     validate_slot(slot)
 
     with _reader_condition:
-
         if _active_readers[slot] <= 0:
             raise RuntimeError(
                 f"No active reader to upgrade for slot {slot}"
             )
 
-        # Release this request's reader lease.
+        # Release request reader lease
         _active_readers[slot] -= 1
 
-        # Give this writer priority over new readers.
+        # Give writer priority over new readers
         _waiting_writers[slot] += 1
+
+        acquired = False
+
         _reader_condition.notify_all()
 
         try:
@@ -153,7 +155,12 @@ def upgrade_dataset_reader(slot: str, timeout: int = 300):
                 )
 
             _writing_slots.add(slot)
+            acquired = True
 
         finally:
             _waiting_writers[slot] -= 1
+
+            if not acquired:
+                _active_readers[slot] += 1
+
             _reader_condition.notify_all()
