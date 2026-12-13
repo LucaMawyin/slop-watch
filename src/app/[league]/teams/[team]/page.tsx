@@ -95,6 +95,7 @@ function GameStats(
     props: {
         slop: number | null;
         watchability: number | null;
+        className?:string;
     } & (
         | {
             showScores: true;
@@ -167,7 +168,13 @@ function GameStats(
         : null;
 
     return(
-        <div className="flex flex-col items-center gap-2">
+        <div className={`
+            flex 
+            flex-col 
+            items-center 
+            gap-2
+            ${props.className}
+        `}>
             {props.game && statusBadge}
             {scoreContent}
             
@@ -666,9 +673,11 @@ export default function TeamPage({ params }: Props) {
                                             >
                                                 <div className="
                                                     flex 
+                                                    w-full
                                                     items-center 
                                                     justify-between 
                                                     gap-4
+                                                    sm:max-w-1/3
                                                 ">
                                                     <GameHeader
                                                         game={game}
@@ -676,11 +685,14 @@ export default function TeamPage({ params }: Props) {
                                                         now={now}
                                                     />
                                                     
+
                                                     <GameStats
                                                         slop={game.slop_percentile}
                                                         watchability={game.watchability_percentile}
                                                         showScores={false}
-                                                    />                                                    
+                                                        className="sm:hidden"
+                                                    />                                                              
+                                              
                                                 </div>
 
 
