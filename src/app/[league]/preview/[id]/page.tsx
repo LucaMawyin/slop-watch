@@ -843,6 +843,7 @@ export default function PreviewPage({ params }: Props) {
                                                     flex
                                                     items-center
                                                     justify-between
+                                                    gap-2
                                                     border-b
                                                     border-zinc-800
                                                     p-3
@@ -992,6 +993,7 @@ export default function PreviewPage({ params }: Props) {
                                                     flex
                                                     items-center
                                                     justify-between
+                                                    gap-2
                                                     border-b
                                                     border-zinc-800
                                                     p-3

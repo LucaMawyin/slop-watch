@@ -218,19 +218,25 @@ export default function FeaturedGameCard({
                                 link
                             "
                         >
-                            <span className="
+                            <div className="
                                 flex
                                 flex-1
                                 items-center
                                 justify-center
-                                w-full 
-                                min-w-0 
-                                whitespace-normal 
-                                wrap-normal
-                                truncate
+                                min-w-0
+                                w-full
                             ">
-                                {game.home_name}
-                            </span>
+                                <span className="
+                                    block
+                                    w-full
+                                    min-w-0
+                                    whitespace-normal 
+                                    truncate
+                                ">
+                                    {game.home_name}
+                                </span>                                
+                            </div>
+
                             
                             <TeamLogo
                                 league={game.league}
@@ -277,19 +283,24 @@ export default function FeaturedGameCard({
                                 link
                             "
                         >
-                            <span className="
+                            <div className="
                                 flex
                                 flex-1
                                 items-center
                                 justify-center
-                                w-full 
-                                min-w-0 
-                                whitespace-normal 
-                                wrap-normal
-                                truncate
+                                min-w-0
+                                w-full
                             ">
-                                {game.away_name}
-                            </span>
+                                <span className="
+                                    block
+                                    w-full
+                                    min-w-0
+                                    whitespace-normal 
+                                    truncate
+                                ">
+                                    {game.away_name}
+                                </span>                                
+                            </div>
 
                             <TeamLogo
                                 league={game.league}

@@ -72,17 +72,28 @@ function GameHeader(props: {
                 })}
             </p>
 
-            <h1 className="
+            <div className="
                 font-medium 
                 flex 
                 flex-wrap 
-                wrap-normal
             ">
-                {`${props.team.team.name} `}
-                {isHome ? "vs " : "@ "}
-                {opponent}
+                <span className="
+                    whitespace-normal 
+                    truncate
+                ">
+                    {`${props.team.team.name}`}&nbsp;
+                </span>
+                
+                <span className="
+                    whitespace-normal 
+                    truncate
+                ">
+                    {isHome ? "vs " : "@ "}
+                    {opponent}
+                </span>
+                
 
-            </h1>
+            </div>
 
             <p className="text-sm">
                 {props.game.venue_full_name}
