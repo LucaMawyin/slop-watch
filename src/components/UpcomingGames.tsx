@@ -85,7 +85,7 @@ export default function UpcomingGames({
                     p-8
                     text-center
                 ">
-                    <p className="font-medium text-white!">
+                    <p className="font-medium">
                         No upcoming games found
                     </p>
 

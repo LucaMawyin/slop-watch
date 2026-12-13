@@ -102,7 +102,7 @@ export default function LiveGames({
                     p-8
                     text-center
                 ">
-                    <p className="font-medium text-white!">
+                    <p className="font-medium">
                         No live {name} games.
                     </p>
 
