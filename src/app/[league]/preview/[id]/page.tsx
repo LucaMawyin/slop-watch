@@ -420,7 +420,7 @@ export default function PreviewPage({ params }: Props) {
                             w-full 
                             max-w-3xl 
                             flex-wrap
-                            items-center 
+                            items-stretch
                             justify-between 
                             gap-4 
                             sm:gap-8
@@ -428,7 +428,13 @@ export default function PreviewPage({ params }: Props) {
                         ">
 
                             {/* HOME */}
-                            <div className="w-0 flex-1 text-center">
+                            <div className="
+                                flex
+                                flex-col
+                                w-0
+                                flex-1
+                                text-center
+                            ">
                                 <div className="text-zinc-500">
                                     HOME
                                 </div>
@@ -438,6 +444,7 @@ export default function PreviewPage({ params }: Props) {
                                     className="
                                         flex
                                         flex-col
+                                        flex-1
                                         w-full
                                         justify-center
                                         items-center
@@ -447,7 +454,28 @@ export default function PreviewPage({ params }: Props) {
                                         hover:underline 
                                     "
                                 >
-                                    {game.home_full_name}
+                                    <div className="
+                                        flex
+                                        flex-1
+                                        items-center
+                                        justify-center
+                                        max-w-full
+                                        min-w-0
+                                        my-2
+                                        sm:my-0
+                                    ">
+                                    
+                                        <span className="
+                                            block
+                                            w-full 
+                                            min-w-0
+                                            whitespace-normal
+                                            truncate
+                                        ">
+                                            {game.home_full_name}
+                                        </span>                                        
+                                    </div>
+
                                     <TeamLogo
                                         league={game.league}
                                         teamId={game.home_id}
@@ -501,7 +529,13 @@ export default function PreviewPage({ params }: Props) {
                             </div>
 
                             {/* AWAY */}
-                            <div className="w-0 flex-1 text-center">
+                            <div className="
+                                flex
+                                flex-col
+                                w-0
+                                flex-1
+                                text-center
+                            ">
                                 <div className="text-zinc-500">
                                     AWAY
                                 </div>
@@ -511,6 +545,7 @@ export default function PreviewPage({ params }: Props) {
                                     className="
                                         flex
                                         flex-col
+                                        flex-1
                                         w-full
                                         justify-center
                                         items-center
@@ -520,7 +555,28 @@ export default function PreviewPage({ params }: Props) {
                                         hover:underline 
                                     "
                                 >
-                                    {game.away_full_name}
+                                    <div className="
+                                        flex
+                                        flex-1
+                                        items-center
+                                        justify-center
+                                        max-w-full
+                                        min-w-0
+                                        my-2
+                                        sm:my-0
+                                    ">
+                                    
+                                        <span className="
+                                            block
+                                            w-full 
+                                            min-w-0
+                                            whitespace-normal
+                                            truncate
+                                        ">
+                                            {game.away_full_name}
+                                        </span>                                        
+                                    </div>
+                                    
                                     <TeamLogo
                                         league={game.league}
                                         teamId={game.away_id}
@@ -663,7 +719,7 @@ export default function PreviewPage({ params }: Props) {
                                     league={game.league}
                                     teamId={game.home_id}
                                     teamName={game.home_full_name}
-                                    className="h-5 w-5"
+                                    className="h-5 w-5 flex-1"
                                 />
 
                                 <div className="font-semibold">
@@ -693,7 +749,7 @@ export default function PreviewPage({ params }: Props) {
                                     league={game.league}
                                     teamId={game.away_id}
                                     teamName={game.away_full_name}
-                                    className="h-5 w-5"
+                                    className="h-5 w-5 flex-1"
                                 />
 
                                 <div className="font-semibold">
