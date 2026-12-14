@@ -1159,6 +1159,7 @@ def warm_cache(version: int):
                 {
                     "league": league,
                     "team_slug": slug,
+                    "team_id": str(team_id) if team_id is not None else None,
                 },
             )
 
@@ -3714,6 +3715,76 @@ async def game_score(game_id: str, request: Request):
             flush=True,
         )
 
+        # ---------------------------------
+        # REFRESH BOTH TEAM CACHES
+        # ---------------------------------
+
+        base_url = os.environ.get("NEXT_PUBLIC_API_URL")
+        secret = os.environ.get("CACHE_WARM_KEY")
+
+        if base_url and secret:
+
+            # Get team information from the original game metadata.
+            home_name = (
+                game_data.get("home_name")
+                if game_data else None
+            )
+
+            away_name = (
+                game_data.get("away_name")
+                if game_data else None
+            )
+
+            home_id = (
+                game_data.get("home_id")
+                if game_data else None
+            )
+
+            away_id = (
+                game_data.get("away_id")
+                if game_data else None
+            )
+
+            teams_to_refresh = [
+                (home_name, home_id),
+                (away_name, away_id),
+            ]
+
+            for team_name, team_id in teams_to_refresh:
+
+                if not team_name:
+                    print(
+                        f"[TEAM CACHE] Missing team name for "
+                        f"{league} / Game {game_id}",
+                        flush=True,
+                    )
+                    continue
+
+                try:
+                    await run_in_threadpool(
+                        refresh_team_cache,
+                        base_url,
+                        secret,
+                        version,
+                        league,
+                        team_name,
+                        team_id,
+                    )
+
+                except Exception as exc:
+                    print(
+                        f"[TEAM CACHE] FAILED to refresh "
+                        f"{league} / {team_name}: {repr(exc)}",
+                        flush=True,
+                    )
+
+        else:
+            print(
+                "[TEAM CACHE] Missing NEXT_PUBLIC_API_URL or "
+                "CACHE_WARM_KEY. Skipping team refresh.",
+                flush=True,
+            )
+
         # Return immediately & do not execute any redis writes
         return cached_response({
             "game_id": int(game_id),
@@ -3886,6 +3957,46 @@ def teams(request: Request):
     cache_result(request, cache_key, result)
 
     return cached_response(result)
+
+def refresh_team_cache(
+    base_url: str,
+    secret: str,
+    version: int,
+    league: str,
+    team_name: str,
+    team_id=None,
+):
+    if not team_name:
+        return False
+
+    team_slug = slugify(team_name)
+
+    params = {
+        "version": version,
+        "refresh": "true",
+    }
+
+    if team_id is not None:
+        params["id"] = str(team_id)
+
+    response = requests.get(
+        f"{base_url}/api/team/{league}/{team_slug}",
+        params=params,
+        headers={
+            "X-Cache-Warm-Key": secret,
+        },
+        timeout=(5, 60),
+    )
+
+    response.raise_for_status()
+
+    print(
+        f"[TEAM CACHE] Successfully refreshed "
+        f"{league} / {team_name}",
+        flush=True,
+    )
+
+    return True
 
 def slugify(value):
     return re.sub(
