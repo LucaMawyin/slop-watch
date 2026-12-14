@@ -719,7 +719,7 @@ export default function PreviewPage({ params }: Props) {
                                     league={game.league}
                                     teamId={game.home_id}
                                     teamName={game.home_full_name}
-                                    className="h-5 w-5 flex-1"
+                                    className="h-5 w-5 flex-1 sm:flex-none"
                                 />
 
                                 <div className="font-semibold">
@@ -749,7 +749,7 @@ export default function PreviewPage({ params }: Props) {
                                     league={game.league}
                                     teamId={game.away_id}
                                     teamName={game.away_full_name}
-                                    className="h-5 w-5 flex-1"
+                                    className="h-5 w-5 flex-1 sm:flex-none"
                                 />
 
                                 <div className="font-semibold">
