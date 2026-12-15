@@ -31,6 +31,8 @@ def get_teams(league, raw_path=None):
         "home_id",
         "away_name",
         "away_id",
+        "home_score",
+        "away_score",
     ]
 
     missing_columns = [
@@ -118,6 +120,48 @@ def get_teams(league, raw_path=None):
         return []
 
     # ---------------------------------
+    # CALCULATE LATEST TEAM BADNESS
+    # ---------------------------------
+
+    badness_games = df[
+        df["actual_slop"].notna()
+    ].copy()
+
+    badness_games["date"] = pd.to_datetime(
+        badness_games["date"],
+        utc=True,
+        errors="coerce",
+    )
+
+    home_badness = pd.DataFrame({
+        "id": badness_games["home_id"],
+        "date": badness_games["date"],
+        "team_badness": badness_games["home_badness"],
+    })
+
+    away_badness = pd.DataFrame({
+        "id": badness_games["away_id"],
+        "date": badness_games["date"],
+        "team_badness": badness_games["away_badness"],
+    })
+
+    badness_records = pd.concat(
+        [home_badness, away_badness],
+        ignore_index=True,
+    )
+
+    badness_records = badness_records.dropna(
+        subset=["id", "date"]
+    )
+
+    badness_records = (
+        badness_records
+        .sort_values("date", ascending=False)
+        .drop_duplicates(subset=["id"], keep="first")
+        [["id", "team_badness"]]
+    )
+
+    # ---------------------------------
     # GET LATEST SEASON
     # ---------------------------------
 
@@ -138,6 +182,58 @@ def get_teams(league, raw_path=None):
     season_df = df[
         df["season"] == current_season
     ]
+
+    # ---------------------------------
+    # CALCULATE TEAM RECORDS
+    # ---------------------------------
+
+    season_df["home_score"] = pd.to_numeric(
+        season_df["home_score"],
+        errors="coerce",
+    )
+
+    season_df["away_score"] = pd.to_numeric(
+        season_df["away_score"],
+        errors="coerce",
+    )
+
+    completed_games = season_df.dropna(
+        subset=["home_score", "away_score"]
+    )
+
+    home_results = pd.DataFrame({
+        "id": completed_games["home_id"],
+        "wins": (
+            completed_games["home_score"]
+            > completed_games["away_score"]
+        ).astype(int),
+        "losses": (
+            completed_games["home_score"]
+            < completed_games["away_score"]
+        ).astype(int),
+    })
+
+    away_results = pd.DataFrame({
+        "id": completed_games["away_id"],
+        "wins": (
+            completed_games["away_score"]
+            > completed_games["home_score"]
+        ).astype(int),
+        "losses": (
+            completed_games["away_score"]
+            < completed_games["home_score"]
+        ).astype(int),
+    })
+
+    records = pd.concat(
+        [home_results, away_results],
+        ignore_index=True,
+    )
+
+    records = records.groupby("id").agg(
+        wins=("wins", "sum"),
+        losses=("losses", "sum"),
+    ).reset_index()
 
     # ---------------------------------
     # COLLECT HOME AND AWAY TEAMS
@@ -213,11 +309,47 @@ def get_teams(league, raw_path=None):
         subset=["id"]
     )
 
+    teams = teams.merge(
+        records,
+        on="id",
+        how="left",
+    )
+
+    teams[["wins", "losses"]] = (
+        teams[["wins", "losses"]]
+        .fillna(0)
+        .astype(int)
+    )
+
+    total_games = teams["wins"] + teams["losses"]
+
+    teams["win_pct"] = (
+        teams["wins"] / total_games.where(total_games > 0)
+    ).fillna(0)
+
+    teams["record"] = teams.apply(
+        lambda row: {
+            "wins": int(row["wins"]),
+            "losses": int(row["losses"]),
+        },
+        axis=1,
+    )
+
     teams = teams.sort_values("name")
 
-    result = teams.to_dict(
-        orient="records"
-    )
+    teams["league"] = league
+
+    result = teams[
+        [
+            "name",
+            "full_name",
+            "id",
+            "league",
+            "record",
+            "win_pct",
+            "team_badness",
+        ]
+    ].to_dict(orient="records")
 
     print(
         f"[GET_TEAMS] {league.upper()} returned "
