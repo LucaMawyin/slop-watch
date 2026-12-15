@@ -309,6 +309,14 @@ def get_teams(league, raw_path=None):
         subset=["id"]
     )
 
+    # Merge latest team badness
+    teams = teams.merge(
+        badness_records,
+        on="id",
+        how="left",
+    )
+
+    # Merge season records
     teams = teams.merge(
         records,
         on="id",
