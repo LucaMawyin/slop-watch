@@ -445,6 +445,38 @@ export default function TeamPage({ params }: Props) {
 
                     const updatedGame = await response.json() as LiveScore;
 
+                    if (
+                        updatedGame.status === GAME_STATUSES.FINAL ||
+                        updatedGame.actual_slop != null
+                    ) {
+                        const versionResponse = await fetch(
+                            `${process.env.NEXT_PUBLIC_API_URL}/api/version`,
+                            { cache: "no-store" }
+                        );
+
+                        if (versionResponse.ok) {
+                            const { version } = await versionResponse.json() as any;
+
+                            const query = new URLSearchParams();
+
+                            if (teamId) query.set("id", teamId);
+
+                            query.set("version", String(version));
+                            query.set("refresh", "true");
+
+                            const teamResponse = await fetch(
+                                `${process.env.NEXT_PUBLIC_API_URL}/api/team/${league}/${slug}?${query}`,
+                                { cache: "no-store" }
+                            );
+
+                            if (teamResponse.ok) {
+                                const refreshedTeam: Team = await teamResponse.json();
+                                setTeam(refreshedTeam);
+                                return;
+                            }
+                        }
+                    }
+
                     setTeam((current) => {
                         if (!current) {
                             return current;

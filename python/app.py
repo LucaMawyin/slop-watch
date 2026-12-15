@@ -919,12 +919,12 @@ def warm_cache(version: int):
         print(f"[WARM +{elapsed:.2f}s] {message}", flush=True)
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
-    start = (today - timedelta(days=60)).isoformat()
-    end = (today + timedelta(days=60)).isoformat()
+    start = (today - timedelta(days=1)).isoformat()
+    end = (today + timedelta(days=1)).isoformat()
 
     # Only get first week of game previews either way
-    preview_start = (today - timedelta(days=30)).isoformat()
-    preview_end = (today + timedelta(days=30)).isoformat()
+    preview_start = (today - timedelta(days=1)).isoformat()
+    preview_end = (today + timedelta(days=1)).isoformat()
 
     # ---------------------------------
     # WARM ALL GAMES
