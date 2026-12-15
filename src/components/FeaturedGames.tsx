@@ -37,7 +37,6 @@ export default function FeaturedGames({
                     gap-4
                     flex-row
                     justify-between
-                    hover:no-underline!
                 "
             >
 
@@ -45,7 +44,6 @@ export default function FeaturedGames({
                     text-2xl 
                     font-bold
                     group-hover:text-white!
-                    group-hover:no-underline!
                 ">
                     Live Slop
                 </h2>

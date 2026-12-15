@@ -20,15 +20,18 @@ footer a {
 }
 
 @media (hover: hover) and (pointer: fine) {
-    a:hover, 
-    .link:hover {
+    a:not(team-card):hover {
         color: rgb(96, 165, 250);
+    }
+
+    .link:hover {
         text-decoration: underline;
+        color: rgb(96, 165, 250);
     }
 }
 
 a:active {
-    color: rgb(37 99 235);
+    color: rgb(37 99 235) !important;
 }
 
 footer a:hover,

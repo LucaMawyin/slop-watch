@@ -588,7 +588,7 @@ export default function TeamPage({ params }: Props) {
                         <div className="min-w-0 flex-1">
                             <Link
                                 href={`/${league}`}
-                                className="mb-1 block w-fit font-medium text-zinc-400"
+                                className="link mb-1 block w-fit font-medium text-zinc-400"
                             >
                                 {leagues.find((item) => item.id === league)?.name ?? league}
                             </Link>
@@ -672,7 +672,6 @@ export default function TeamPage({ params }: Props) {
                                                     border-b
                                                     border-zinc-800
                                                     last:border-b-0
-                                                    no-underline!
                                                     transition
                                                     hover:bg-zinc-800/50
                                                     sm:flex-row
@@ -809,7 +808,6 @@ export default function TeamPage({ params }: Props) {
                                                     border-b 
                                                     border-zinc-800 
                                                     last:border-b-0 
-                                                    no-underline!
                                                     transition
                                                     hover:bg-zinc-800/50
                                                     game-fade-up
@@ -894,7 +892,6 @@ export default function TeamPage({ params }: Props) {
                                                     border-b
                                                     border-zinc-800
                                                     last:border-b-0
-                                                    no-underline!
                                                     transition
                                                     hover:bg-zinc-800/50
                                                 "
@@ -992,7 +989,6 @@ export default function TeamPage({ params }: Props) {
                                     text-black 
                                     transition 
                                     hover:bg-gray-200
-                                    hover:no-underline!
                                     hover:text-black!
                                 "
                             >

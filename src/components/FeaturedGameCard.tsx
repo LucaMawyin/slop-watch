@@ -147,7 +147,7 @@ export default function FeaturedGameCard({
                     <Link
                         href={`/${currentLeague}`}
                         onClick={(e) => e.stopPropagation()}
-                        className="hover:text-zinc-300"
+                        className="hover:text-zinc-300 link"
                     >
                         {leagueName}
                     </Link>
@@ -447,7 +447,6 @@ export default function FeaturedGameCard({
                         text-zinc-900!
                         transition
                         hover:bg-white
-                        no-underline!
                     "
                 >
                     View Game

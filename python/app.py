@@ -158,7 +158,7 @@ def get_request_cache_version(request: Request):
             version = int(candidate_version)
 
             print(
-                f"CACHE VERSION: Candidate {version}",
+                f"[CACHE VERSION] Candidate {version}",
                 flush=True,
             )
 
@@ -170,7 +170,7 @@ def get_request_cache_version(request: Request):
     version = get_data_version()
 
     print(
-        f"CACHE VERSION: Active {version}",
+        f"[CACHE VERSION] Active {version}",
         flush=True,
     )
 
@@ -919,16 +919,12 @@ def warm_cache(version: int):
         print(f"[WARM +{elapsed:.2f}s] {message}", flush=True)
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
-    start = (today - timedelta(days=30)).isoformat()
-    end = (today + timedelta(days=30)).isoformat()
+    start = (today - timedelta(days=120)).isoformat()
+    end = (today + timedelta(days=120)).isoformat()
 
     # Only get first week of game previews either way
-    preview_start = (today - timedelta(days=14)).isoformat()
-    preview_end = (today + timedelta(days=14)).isoformat()
-
-    print("DEBUG: NEW WARM_CACHE VERSION RUNNING", flush=True)
-    print(f"DEBUG: API URL = {base_url}", flush=True)
-    print(f"DEBUG: DATE RANGE = {start} to {end}", flush=True)
+    preview_start = (today - timedelta(days=60)).isoformat()
+    preview_end = (today + timedelta(days=60)).isoformat()
 
     # ---------------------------------
     # WARM ALL GAMES
@@ -1667,7 +1663,7 @@ def update_data_route(request: Request):
 
     try:
         with lock:
-            print("UPDATE DATA: Starting", flush=True)
+            print("[UPDATE DATA] Starting", flush=True)
 
             # Get the currently active dataset slot
             active_version = get_data_version()
@@ -1682,7 +1678,7 @@ def update_data_route(request: Request):
 
             # Wait until no requests are still reading the target slot
             print(
-                f"UPDATE DATA: Waiting to reserve {target_slot} for writing",
+                f"[UPDATE DATA] Waiting to reserve {target_slot} for writing",
                 flush=True,
             )
 
@@ -1690,7 +1686,7 @@ def update_data_route(request: Request):
 
             try:
                 print(
-                    f"UPDATE DATA: Building {target_slot} from {source_slot}",
+                    f"[UPDATE DATA] Building {target_slot} from {source_slot}",
                     flush=True,
                 )
 
@@ -1699,7 +1695,7 @@ def update_data_route(request: Request):
                     target_slot=target_slot,
                 )
 
-                print("UPDATE DATA: Finished", flush=True)
+                print("[UPDATE DATA] Finished", flush=True)
 
                 candidate_version = generate_data_version()
 
@@ -1726,12 +1722,12 @@ def update_data_route(request: Request):
             )
 
             print(
-                f"UPDATE DATA: Candidate version {candidate_version}",
+                f"[UPDATE DATA] Candidate version {candidate_version}",
                 flush=True,
             )
 
             # Warm the candidate while keeping the old version active
-            print("UPDATE DATA: Starting candidate cache warm", flush=True)
+            print("[UPDATE DATA] Starting candidate cache warm", flush=True)
 
             warm_success = warm_cache(candidate_version)
 
@@ -1758,7 +1754,7 @@ def update_data_route(request: Request):
             )
 
             print(
-                f"UPDATE DATA: Activated version {candidate_version}",
+                f"[UPDATE DATA] Activated version {candidate_version}",
                 flush=True,
             )
 
@@ -1952,7 +1948,7 @@ async def process_league_games(
         f"{current_league}: "
         f"{len(cached_by_date)} cached dates, "
         f"{len(missing_dates)} missing dates"
-        f"\n{'-' * 65}\n",
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -2324,11 +2320,6 @@ async def games(request: Request):
 
     elapsed = time.perf_counter() - start_time
 
-    print(
-        f"Games took {elapsed:.3f}s "
-        f"({len(result)} games)",
-        flush=True,
-    )
 
     return cached_response(result)
 
@@ -2718,12 +2709,6 @@ async def team(league: str, team_slug: str, request: Request):
                 (games["away_full_name"] == team_full_name)
             ].copy()
 
-        print(
-            games[
-                ["game_id", "date", "status", "actual_slop"]
-            ].to_string(index=False)
-        )
-
         # Live + upcoming games
         games = games[
             (games["date"] > now) |
@@ -2759,7 +2744,6 @@ async def team(league: str, team_slug: str, request: Request):
         upcoming_games = []
 
     elapsed = time.perf_counter() - start_time
-    print(f"Team took {elapsed:.3f}s")
 
     # ---------------------------------
     # RETURN
@@ -2893,11 +2877,6 @@ async def game(game_id: str, request: Request):
             "league": league,
             "date": date_key,
         },
-    )
-
-    print(
-        f"GAME CACHE KEY: {cache_key}",
-        flush=True,
     )
 
     cached = get_cached(cache_key)

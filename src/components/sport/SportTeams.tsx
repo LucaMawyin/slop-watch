@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { slugify } from "@/lib/slugify";
 import TeamLogo from "@/components/TeamLogo";
 import { leagues as leagueConfig } from "@/lib/leagues";
 import { useParams } from "next/navigation";
+import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 
 interface SportTeamsProps {
     leagues: string[];
@@ -16,6 +17,12 @@ interface Team {
     full_name: string;
     id: string | number;
     league: string;
+    win_pct: number;
+    team_badness: number;
+    record: {
+        wins: number;
+        losses: number;
+    };
 }
 
 const getVisibleCount = (grid: HTMLDivElement) => {
@@ -37,7 +44,14 @@ export default function SportTeams({
     );
 
     const [teams, setTeams] = useState<Team[]>([]);
+    const [showFilters, setShowFilters] = useState(false);
     const [loading, setLoading] = useState(true);
+
+    const [sortBy, setSortBy] = useState<
+        "alphabetical" | "win-percentage" | "badness"
+    >("alphabetical");
+
+    const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
     const leagueKey = leagues.join(",");
 
@@ -101,16 +115,200 @@ export default function SportTeams({
     }, [leagueKey]);
 
     const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
+    const requestedTeamsRef = useRef(new Set<string>());
+    const versionPromiseRef = useRef<Promise<string> | null>(null);
+
+    const lastScrollY = useRef(0);
+
+    useEffect(() => {
+        const handleScroll = () => {
+            const currentScrollY = window.scrollY;
+            const scrollingDown = currentScrollY > lastScrollY.current;
+
+            if (scrollingDown && currentScrollY > 50) {
+                setShowFilters(false);
+            }
+
+            lastScrollY.current = currentScrollY;
+        };
+
+        window.addEventListener("scroll", handleScroll, { passive: true });
+
+        return () => {
+            window.removeEventListener("scroll", handleScroll);
+        };
+    }, []);
 
     const groupedTeams = leagues.map((league) => {
         const leagueTeams = teams.filter((team) => team.league === league);
 
+        const sortedTeams = [...leagueTeams].sort((a, b) => {
+            let comparison = 0;
+
+            if (sortBy === "alphabetical") {
+                comparison = a.full_name.localeCompare(b.full_name);
+            } else if (sortBy === "win-percentage") {
+                comparison = a.win_pct - b.win_pct;
+            } else if (sortBy === "badness") {
+                comparison = a.team_badness - b.team_badness;
+            }
+
+            if (comparison === 0) {
+                comparison = a.full_name.localeCompare(b.full_name);
+            }
+
+            return sortDirection === "asc" ? comparison : -comparison;
+        });
+
         return {
             league,
-            teams: leagueTeams.slice(0, visibleCounts[league] ?? 0),
+            teams: sortedTeams.slice(0, visibleCounts[league] ?? 0),
             total: leagueTeams.length,
         };
     });
+
+    const visibleTeams = groupedTeams.flatMap(
+        ({ teams }) => teams
+    );
+
+    const visibleTeamKey = visibleTeams
+        .map((team) => `${team.league}:${team.id}`)
+        .join(",");
+
+    useEffect(() => {
+        if (!visibleTeams.length) return;
+
+        async function refreshVisibleTeams() {
+            try {
+                // Get current data version once
+                if (!versionPromiseRef.current) {
+                    versionPromiseRef.current = (async () => {
+                        const response = await fetch(
+                            `${process.env.NEXT_PUBLIC_API_URL}/api/version`,
+                            { cache: "no-store" }
+                        );
+
+                        if (!response.ok) {
+                            throw new Error("Failed to check data version.");
+                        }
+
+                        const { version } = await response.json() as any;
+
+                        return String(version);
+                    })();
+                }
+
+                let version: string;
+
+                try {
+                    version = await versionPromiseRef.current;
+                } catch (error) {
+                    versionPromiseRef.current = null;
+                    throw error;
+                }
+
+                await Promise.all(
+                    visibleTeams.map(async (team) => {
+                        const requestKey = `${team.league}:${team.id}`;
+
+                        // Dont request same team more than once
+                        if (requestedTeamsRef.current.has(requestKey)) {
+                            return;
+                        }
+
+                        requestedTeamsRef.current.add(requestKey);
+
+                        const query = new URLSearchParams({
+                            id: String(team.id),
+                            version,
+                        });
+
+                        const teamUrl =
+                            `${process.env.NEXT_PUBLIC_API_URL}/api/team/${team.league}/${slugify(team.name)}?${query}`;
+
+                        try {
+                            // Fetch cached team data immediately
+                            const response = await fetch(teamUrl);
+
+                            if (!response.ok) {
+                                throw new Error(
+                                    `Failed to fetch ${team.name} data.`
+                                );
+                            }
+
+                            const updateTeamStats = (stats: {
+                                record: Team["record"];
+                                win_pct: number;
+                                team_badness: number;
+                            }) => {
+                                setTeams((current) =>
+                                    current.map((currentTeam) =>
+                                        currentTeam.league === team.league &&
+                                        String(currentTeam.id) === String(team.id)
+                                            ? {
+                                                ...currentTeam,
+                                                record: stats.record,
+                                                win_pct: stats.win_pct,
+                                                team_badness: stats.team_badness,
+                                            }
+                                            : currentTeam
+                                    )
+                                );
+                            };
+
+                            const data: {
+                                record: Team["record"];
+                                win_pct: number;
+                                team_badness: number;
+                            } = await response.json();
+
+                            updateTeamStats(data);
+
+                            // Refresh in background
+                            const refreshUrl = new URL(teamUrl);
+                            refreshUrl.searchParams.set("refresh", "true");
+
+                            const refreshResponse = await fetch(
+                                refreshUrl.toString(),
+                                { cache: "no-store" }
+                            );
+
+                            if (!refreshResponse.ok) {
+                                console.error(
+                                    `Failed to refresh ${team.name}:`,
+                                    refreshResponse.status
+                                );
+                                return;
+                            }
+
+                            const refreshedData: {
+                                record: Team["record"];
+                                win_pct: number;
+                                team_badness: number;
+                            } = await refreshResponse.json();
+
+                            updateTeamStats(refreshedData);
+
+                        } catch (error) {
+                            console.error(
+                                `Failed to update ${team.name}:`,
+                                error
+                            );
+
+                            // Allow another attempt if request fails
+                            requestedTeamsRef.current.delete(requestKey);
+                        }
+                    })
+                );
+
+            } catch (error) {
+                console.error("Failed to refresh visible team records:", error);
+            }
+        }
+
+        refreshVisibleTeams();
+
+    }, [visibleTeamKey]);
 
     useEffect(() => {
         if (loading) return;
@@ -156,7 +354,155 @@ export default function SportTeams({
 
     return (
         <section className="space-y-6">
-            <h2 className="text-2xl font-bold">Teams</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-2xl font-bold">Teams</h2>
+
+                {/* FILTER TOGGLE */}
+                <button
+                    type="button"
+                    onClick={() => setShowFilters((current) => !current)}
+                    aria-label="Toggle filters"
+                    aria-expanded={showFilters}
+                    className="
+                        rounded-lg
+                        border
+                        border-zinc-700
+                        bg-zinc-900
+                        p-2
+                        text-zinc-300
+                        transition
+                        hover:bg-zinc-800
+                        hover:text-white
+                    "
+                >
+                    {showFilters
+                        ? <X size={20} />
+                        : <SlidersHorizontal size={20} />
+                    }
+                </button>
+            </div>
+
+            {/* FILTERS DRAWER */}
+            <div
+                className={`
+                    grid
+                    transition-[grid-template-rows,opacity]
+                    duration-300
+                    ease-in-out
+                    ${showFilters
+                        ? "grid-rows-[1fr] opacity-100"
+                        : "grid-rows-[0fr] opacity-0"
+                    }
+                `}
+                aria-hidden={!showFilters}
+            >
+                <div className="overflow-hidden">
+                    <div className="
+                        flex
+                        flex-col
+                        gap-3
+                        sm:flex-row
+                        sm:justify-end
+                    ">
+                        {/* SORT BY */}
+                        <div className="relative w-full sm:w-auto">
+                            <select
+                                value={sortBy}
+                                onChange={(e) => {
+                                    const value = e.target.value as
+                                        | "alphabetical"
+                                        | "win-percentage"
+                                        | "badness";
+
+                                    setSortBy(value);
+                                    setSortDirection(
+                                        value === "alphabetical" ? "asc" : "desc"
+                                    );
+                                }}
+                                tabIndex={showFilters ? 0 : -1}
+                                className="
+                                    w-full
+                                    appearance-none
+                                    rounded-lg
+                                    border
+                                    border-zinc-700
+                                    bg-zinc-900
+                                    px-3
+                                    py-2
+                                    pr-9
+                                    text-sm
+                                    text-zinc-200
+                                    outline-none
+                                    sm:w-auto
+                                "
+                            >
+                                <option value="alphabetical">Alphabetical</option>
+                                <option value="win-percentage">Win %</option>
+                                <option value="badness">Badness</option>
+                            </select>
+
+                            <ChevronDown
+                                size={16}
+                                className="
+                                    pointer-events-none
+                                    absolute
+                                    right-3
+                                    top-1/2
+                                    -translate-y-1/2
+                                    text-zinc-400
+                                "
+                            />
+                        </div>
+
+                        {/* SORT DIRECTION */}
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setSortDirection((current) =>
+                                    current === "asc" ? "desc" : "asc"
+                                )
+                            }
+                            tabIndex={showFilters ? 0 : -1}
+                            aria-label={`Switch to ${
+                                sortDirection === "asc" ? "descending" : "ascending"
+                            } order`}
+                            className="
+                                flex
+                                min-w-32
+                                items-center
+                                justify-between
+                                whitespace-nowrap
+                                rounded-lg
+                                border
+                                border-zinc-700
+                                bg-zinc-900
+                                px-3
+                                py-2
+                                text-sm
+                                text-zinc-200
+                                transition
+                                hover:bg-zinc-800
+                            "
+                        >
+                            <span>
+                                {sortDirection === "asc" ? "Ascending" : "Descending"}
+                            </span>
+
+                            <ChevronDown
+                                size={16}
+                                className={`
+                                    transition-transform
+                                    duration-150
+                                    ${sortDirection === "desc"
+                                        ? "rotate-180"
+                                        : "rotate-0"
+                                    }
+                                `}
+                            />
+                        </button>
+                    </div>
+                </div>
+            </div>
 
             {loading ? (
                 <div className="
@@ -204,14 +550,12 @@ export default function SportTeams({
                                             gap-4
                                             flex-row
                                             justify-between
-                                            hover:no-underline!
                                         "
                                     >
                                         <h3 className="
                                             text-xl 
                                             font-semibold
                                             group-hover:text-white!
-                                            group-hover:no-underline!
                                         ">
                                             {leagueConfig.find((item) => item.id === league)?.name ?? league}
                                         </h3>
@@ -237,10 +581,10 @@ export default function SportTeams({
                                     data-team-grid={league}
                                     className="
                                         grid
-                                        grid-cols-2
                                         gap-4
-                                        sm:grid-cols-3
-                                        lg:grid-cols-4
+                                        sm:grid-cols-2
+                                        lg:grid-cols-3
+                                        xl:grid-cols-4
                                         3xl:grid-cols-6
                                         5xl:grid-cols-8
                                     "
@@ -251,6 +595,7 @@ export default function SportTeams({
                                             href={`/${team.league}/teams/${slugify(team.name)}?id=${team.id}`}
                                             target="_blank"
                                             className="
+                                                group
                                                 flex
                                                 flex-col
                                                 items-center
@@ -267,6 +612,10 @@ export default function SportTeams({
                                                 hover:bg-zinc-800
                                             "
                                         >
+                                            <span className="font-medium group-hover:underline">
+                                                {team.full_name}
+                                            </span>
+
                                             <TeamLogo
                                                 league={team.league}
                                                 teamId={team.id}
@@ -274,9 +623,67 @@ export default function SportTeams({
                                                 displayName={team.full_name}
                                             />
 
-                                            <span className="font-medium">
-                                                {team.full_name}
-                                            </span>
+                                            <div className="
+                                                flex
+                                                w-full
+                                                items-stretch
+                                                gap-2
+                                            ">
+                                                {[
+                                                    {
+                                                        label: "RECORD",
+                                                        value: `${team.record.wins}-${team.record.losses}`,
+                                                    },
+                                                    {
+                                                        label: "WIN %",
+                                                        value: `${(team.win_pct * 100).toFixed(1)}%`,
+                                                    },
+                                                    {
+                                                        label: "BADNESS",
+                                                        value: (team.team_badness * 100).toFixed(1),
+                                                    },
+                                                ].map((stat) => (
+                                                    <div 
+                                                        key={stat.label} 
+                                                        className="
+                                                            min-w-0 
+                                                            flex-1 
+                                                            text-center
+                                                            bg-zinc-800
+                                                            transition-colors
+                                                            duration-200
+                                                            group-hover:bg-zinc-700
+                                                            rounded-lg
+                                                            px-1
+                                                            py-2
+                                                            text-white
+                                                            group-hover:text-white
+                                                        "
+                                                    >
+                                                        <span className="
+                                                            block 
+                                                            truncate 
+                                                            font-medium 
+                                                            text-zinc-500
+                                                            text-xs
+                                                        ">
+                                                            {stat.label}
+                                                        </span>
+                                                        <span className="
+                                                            mt-1 
+                                                            block 
+                                                            truncate 
+                                                            text-sm 
+                                                            font-bold 
+                                                            tabular-nums 
+                                                            sm:text-base
+                                                        ">
+                                                            {stat.value}
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+
                                         </Link>
                                     ))}
                                 </div>

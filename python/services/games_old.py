@@ -638,10 +638,6 @@ def get_future_games(prediction_date=None, days_ahead=30, league="nba"):
     )
 
     if not games:
-        print(
-            f"get_games took "
-            f"{time.perf_counter() - start_time:.3f}s"
-        )
         return pd.DataFrame()
 
     df = pd.concat(games, ignore_index=True)
@@ -696,9 +692,5 @@ def get_future_games(prediction_date=None, days_ahead=30, league="nba"):
         subset=["game_id"]
     ).copy()
 
-    print(
-        f"get_games took "
-        f"{time.perf_counter() - start_time:.3f}s"
-    )
 
     return future_games

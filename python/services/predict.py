@@ -50,7 +50,6 @@ def predict(
 
     # Return if no games
     if games.empty:
-        print(f"Predict took {time.perf_counter() - start_time:.3f}s")
         return games
 
     # ---------------------------------
@@ -295,7 +294,6 @@ def predict(
     )
 
     elapsed = time.perf_counter() - start_time
-    print(f"Predict took {elapsed:.3f}s")
 
     return games
 

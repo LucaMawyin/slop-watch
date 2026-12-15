@@ -202,7 +202,6 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
                         sm:p-5
                         ${card.href ? `
                             transition 
-                            no-underline!
                             hover:border-zinc-600 
                             hover:bg-zinc-800/70 
                             cursor-pointer

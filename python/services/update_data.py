@@ -361,12 +361,6 @@ def update_data(
     # Normalize existing game statuses before numeric conversion.
     df = normalize_game_status(df, league)
 
-    print(
-        f"{league.upper()}: status counts after normalization:\n"
-        f"{df['status'].value_counts(dropna=False)}",
-        flush=True,
-    )
-
     # Normalize IDs
     for column in ["game_id", "home_id", "away_id"]:
         df[column] = pd.to_numeric(
@@ -622,9 +616,6 @@ def update_data(
             ignore_index=True
         )
 
-    else:
-        print(f"{league.upper()}: no new games found")
-
     # ---------------------------------
     # ENSURE STANDARDIZED COLUMNS
     # ---------------------------------
@@ -658,24 +649,7 @@ def update_data(
         errors="coerce",
     )
 
-    print(
-        f"{league.upper()}: rows before date filtering: {len(df)}",
-        flush=True,
-    )
-
     invalid_dates = df["date"].isna().sum()
-
-    print(
-        f"{league.upper()}: invalid dates: {invalid_dates}",
-        flush=True,
-    )
-
-    if len(df) > 0:
-        print(
-            f"{league.upper()}: date range before filtering: "
-            f"{df['date'].min()} to {df['date'].max()}",
-            flush=True,
-        )
 
     # Sort games chronologically
     df = df.sort_values("date").reset_index(drop=True)
@@ -713,12 +687,6 @@ def update_data(
     removed_count = before_count - len(df)
 
     df = df.drop(columns="_date")
-
-    print(
-        f"{league.upper()}: rows after date filtering: {len(df)} "
-        f"(removed {removed_count})",
-        flush=True,
-    )
 
     if df.empty:
         raise RuntimeError(
@@ -816,12 +784,6 @@ def update_data(
             f"{league.upper()}: processed dataset missing season_type"
         )
 
-    print(
-        f"{league.upper()}: raw rows={len(df)}, "
-        f"processed rows={len(processed_df)}",
-        flush=True,
-    )
-
     # Compare candidate against active
     changes = get_change_report(
         league,
@@ -831,7 +793,7 @@ def update_data(
 
     print(
         f"{league.upper()}: refreshed {len(new_games)} games, "
-        f"removed {removed_count} games before {cutoff_date.date()}\n"
+        f"removed {removed_count} games before {cutoff_date.date()}"
     )
 
     return changes

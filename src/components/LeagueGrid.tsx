@@ -66,7 +66,6 @@ export default function LeagueGrid() {
                                             p-4
                                             transition-all
                                             duration-200
-                                            no-underline!
                                             hover:border-emerald-500/40
                                             hover:bg-zinc-900
                                             focus-visible:outline-none

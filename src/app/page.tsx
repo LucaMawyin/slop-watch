@@ -299,7 +299,6 @@ export default function Home() {
                         text-zinc-500 
                         transition 
                         hover:text-white!
-                        hover:no-underline!
                     "
                 >
                     Learn about Slop Watch

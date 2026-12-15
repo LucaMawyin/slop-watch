@@ -1255,9 +1255,5 @@ def get_games(
 
         result = pd.DataFrame()
 
-    print(
-        f"get_games took "
-        f"{time.perf_counter() - start_time:.3f}s"
-    )
 
     return result

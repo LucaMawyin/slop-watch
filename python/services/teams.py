@@ -43,55 +43,30 @@ def get_teams(league, raw_path=None, processed_path=None):
             f"{missing_columns}"
         )
 
-    # Some leagues use display_name instead of full_name.
-    if "home_full_name" not in df.columns:
-        if "home_display_name" in df.columns:
-            df["home_full_name"] = df["home_display_name"]
-        else:
-            df["home_full_name"] = df["home_name"]
-
-    if "away_full_name" not in df.columns:
-        if "away_display_name" in df.columns:
-            df["away_full_name"] = df["away_display_name"]
-        else:
-            df["away_full_name"] = df["away_name"]
-
     # ---------------------------------
-    # FILTER REGULAR SEASON
+    # GET CURRENT AND PREVIOUS SEASON
     # ---------------------------------
 
-    if "season_type" in df.columns:
+    df["season"] = pd.to_numeric(
+        df["season"],
+        errors="coerce",
+    )
 
-        season_type = pd.to_numeric(
-            df["season_type"],
-            errors="coerce",
-        )
+    valid_seasons = sorted(
+        df["season"].dropna().unique(),
+        reverse=True,
+    )
 
-        df = df[season_type == 2]
-
-    elif "season_id" in df.columns:
-
-        season_id = pd.to_numeric(
-            df["season_id"],
-            errors="coerce",
-        )
-
-        df = df[season_id % 3 == 2]
-
-    elif "is_postseason" in df.columns:
-
-        is_postseason = pd.to_numeric(
-            df["is_postseason"],
-            errors="coerce",
-        )
-
-        df = df[is_postseason == 0]
-
-    else:
+    if not valid_seasons:
         raise ValueError(
-            f"{league.upper()} raw dataset has no recognized "
-            "season classification column"
+            f"{league.upper()} has no valid season values"
         )
+
+    allowed_seasons = valid_seasons[:2]
+
+    season_df = df[
+        df["season"].isin(allowed_seasons)
+    ].copy()
 
     # ---------------------------------
     # EXCLUDE WNBA ALL-STAR TEAMS
@@ -138,6 +113,8 @@ def get_teams(league, raw_path=None, processed_path=None):
         "date",
         "home_id",
         "away_id",
+        "home_full_name",
+        "away_full_name",
         "home_score",
         "away_score",
         "actual_slop",
@@ -167,25 +144,78 @@ def get_teams(league, raw_path=None, processed_path=None):
     # COLLECT HOME AND AWAY TEAMS
     # ---------------------------------
 
-    home_teams = df[
-        ["home_name", "home_full_name", "home_id"]
+    # Get full names from the processed dataset.
+    home_teams = processed_df[
+        ["home_id", "home_full_name"]
+    ].rename(columns={
+        "home_id": "id",
+        "home_full_name": "full_name",
+    }) if "home_full_name" in processed_df.columns else pd.DataFrame()
+
+    away_teams = processed_df[
+        ["away_id", "away_full_name"]
+    ].rename(columns={
+        "away_id": "id",
+        "away_full_name": "full_name",
+    }) if "away_full_name" in processed_df.columns else pd.DataFrame()
+
+    processed_teams = pd.concat(
+        [home_teams, away_teams],
+        ignore_index=True,
+    )
+
+    processed_teams["id"] = (
+        processed_teams["id"].astype("string").str.strip()
+    )
+
+    processed_teams["full_name"] = (
+        processed_teams["full_name"].astype("string").str.strip()
+    )
+
+    processed_teams = processed_teams.dropna(
+        subset=["id", "full_name"]
+    )
+
+    processed_teams = processed_teams[
+        processed_teams["full_name"] != ""
+    ].drop_duplicates(
+        subset=["id"],
+        keep="last",
+    )
+
+    # Collect team names and IDs from raw data.
+    home_teams = season_df[
+        ["home_name", "home_id"]
     ].rename(columns={
         "home_name": "name",
-        "home_full_name": "full_name",
         "home_id": "id",
     })
 
-    away_teams = df[
-        ["away_name", "away_full_name", "away_id"]
+    away_teams = season_df[
+        ["away_name", "away_id"]
     ].rename(columns={
         "away_name": "name",
-        "away_full_name": "full_name",
         "away_id": "id",
     })
 
     teams = pd.concat(
         [home_teams, away_teams],
         ignore_index=True,
+    )
+
+    teams["id"] = teams["id"].astype("string").str.strip()
+
+    # Attach full names from processed data.
+    teams = teams.merge(
+        processed_teams,
+        on="id",
+        how="left",
+    )
+
+    # Fall back to the raw team name if no processed full name exists.
+    teams["full_name"] = (
+        teams["full_name"]
+        .fillna(teams["name"])
     )
 
     # ---------------------------------
@@ -463,7 +493,7 @@ def get_teams(league, raw_path=None, processed_path=None):
 
     print(
         f"[GET_TEAMS] {league.upper()} returned "
-        f"{len(result)} teams",
+        f"{len(result)} teams for seasons {allowed_seasons}",
         flush=True,
     )
 

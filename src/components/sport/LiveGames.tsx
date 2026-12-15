@@ -44,7 +44,6 @@ export default function LiveGames({
                     gap-4
                     flex-row
                     justify-between
-                    hover:no-underline!
                 "
             >
 
@@ -52,7 +51,6 @@ export default function LiveGames({
                     text-2xl 
                     font-bold
                     group-hover:text-white!
-                    group-hover:no-underline!
                 ">
                     Live {name} Games
                 </h2>

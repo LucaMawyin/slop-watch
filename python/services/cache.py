@@ -160,8 +160,8 @@ def set_active_version(version: int):
 
         if model_versions:
             print(
-                f"UPDATED LAST-KNOWN-GOOD MODEL VERSIONS: "
-                f"{model_versions}",
+                "UPDATED LAST-KNOWN-GOOD MODEL VERSIONS:\n"
+                + json.dumps(model_versions, indent=4, default=str),
                 flush=True,
             )
         else:

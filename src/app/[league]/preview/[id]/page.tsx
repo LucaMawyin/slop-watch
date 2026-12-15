@@ -313,7 +313,6 @@ export default function PreviewPage({ params }: Props) {
                             text-black 
                             transition 
                             hover:bg-gray-200
-                            hover:no-underline!
                             hover:text-black!
                         "
                     >
@@ -895,7 +894,6 @@ export default function PreviewPage({ params }: Props) {
                                                 href={`/${league}/preview/${recent_game.game_id}?date=${getLocalDate(recent_game.date)}`}
                                                 target="_blank"
                                                 className="
-                                                    no-underline!
                                                     flex
                                                     items-center
                                                     justify-between
@@ -1045,7 +1043,6 @@ export default function PreviewPage({ params }: Props) {
                                                 href={`/${league}/preview/${recent_game.game_id}?date=${getLocalDate(recent_game.date)}`}
                                                 target="_blank"
                                                 className="
-                                                    no-underline!
                                                     flex
                                                     items-center
                                                     justify-between

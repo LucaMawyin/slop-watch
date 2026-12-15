@@ -46,7 +46,6 @@ export default function UpcomingGames({
                     gap-4
                     flex-row
                     justify-between
-                    hover:no-underline!
                 "
             >
 
@@ -54,7 +53,6 @@ export default function UpcomingGames({
                     text-2xl 
                     font-bold
                     group-hover:text-white!
-                    group-hover:no-underline!
                 ">
                     Upcoming{name ? ` ${name}` : ""} Games
                 </h2>

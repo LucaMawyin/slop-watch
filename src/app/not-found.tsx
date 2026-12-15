@@ -34,7 +34,6 @@ export default function NotFound() {
                     text-zinc-200
                     transition
                     hover:bg-zinc-800
-                    hover:no-underline!
                     hover:text-zinc-200!
                 "
             >
