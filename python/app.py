@@ -919,8 +919,8 @@ def warm_cache(version: int):
         print(f"[WARM +{elapsed:.2f}s] {message}", flush=True)
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
-    start = (today - timedelta(days=60)).isoformat()
-    end = (today + timedelta(days=60)).isoformat()
+    start = (today - timedelta(days=30)).isoformat()
+    end = (today + timedelta(days=30)).isoformat()
 
     # Only get first week of game previews either way
     preview_start = (today - timedelta(days=14)).isoformat()
@@ -3944,7 +3944,7 @@ def teams(request: Request):
     if cached is not None:
         return cached_response(cached)
 
-    raw_path, _ = get_dataset_paths(
+    raw_path, processed_path = get_dataset_paths(
         league,
         request.state.dataset_slot,
     )
@@ -3952,6 +3952,7 @@ def teams(request: Request):
     result = get_teams(
         league,
         raw_path=raw_path,
+        processed_path=processed_path,
     )
 
     cache_result(request, cache_key, result)
