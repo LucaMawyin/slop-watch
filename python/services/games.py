@@ -1,4 +1,5 @@
 import pandas as pd
+import numpy as np
 from pandas.errors import DtypeWarning
 import time
 import warnings
@@ -144,6 +145,9 @@ def fetch_season_schedule(config, start, end):
         })
 
         df = _add_date_columns(df)
+
+        # The schedule was fetched for this specific season
+        df["season"] = season
 
         df = add_season_type(df, config)
 
@@ -854,351 +858,422 @@ def get_games(
             fetched_games["away_name"]
         )
 
+
     # ---------------------------------
-    # GET HISTORICAL DATA
+    # BUILD HISTORICAL TEAM TIMELINES
     # ---------------------------------
 
     historical = processed.copy()
-
-    historical = historical.sort_values("date")
-
-    # ---------------------------------
-    # LATEST TEAM PERFORMANCE
-    # ---------------------------------
-
-    team_performance = pd.concat([
-        historical[
-            [
-                "date",
-                "home_name",
-                "home_win_pct",
-                "home_point_diff",
-                "home_recent_win_pct",
-                "home_recent_point_diff",
-            ]
-        ].rename(columns={
-            "home_name": "team",
-            "home_win_pct": "win_pct",
-            "home_point_diff": "point_diff",
-            "home_recent_win_pct": "recent_win_pct",
-            "home_recent_point_diff": "recent_point_diff",
-        }),
-
-        historical[
-            [
-                "date",
-                "away_name",
-                "away_win_pct",
-                "away_point_diff",
-                "away_recent_win_pct",
-                "away_recent_point_diff",
-            ]
-        ].rename(columns={
-            "away_name": "team",
-            "away_win_pct": "win_pct",
-            "away_point_diff": "point_diff",
-            "away_recent_win_pct": "recent_win_pct",
-            "away_recent_point_diff": "recent_point_diff",
-        }),
-    ])
-
-    latest = (
-        team_performance
-        .sort_values("date")
-        .groupby("team")
-        .tail(1)
-    )
-
-    home = latest[
-        [
-            "team",
-            "win_pct",
-            "point_diff",
-            "recent_win_pct",
-            "recent_point_diff",
-        ]
-    ].rename(columns={
-        "team": "home_name",
-        "win_pct": "home_win_pct",
-        "point_diff": "home_point_diff",
-        "recent_win_pct": "home_recent_win_pct",
-        "recent_point_diff": "home_recent_point_diff",
-    })
-
-    away = latest[
-        [
-            "team",
-            "win_pct",
-            "point_diff",
-            "recent_win_pct",
-            "recent_point_diff",
-        ]
-    ].rename(columns={
-        "team": "away_name",
-        "win_pct": "away_win_pct",
-        "point_diff": "away_point_diff",
-        "recent_win_pct": "away_recent_win_pct",
-        "recent_point_diff": "away_recent_point_diff",
-    })
+    historical = historical.sort_values("date").copy()
 
     # ---------------------------------
-    # LATEST TEAM BADNESS
-    # ---------------------------------
-
-    badness_performance = pd.concat([
-        historical[
-            [
-                "date",
-                "home_name",
-                "home_win_badness",
-                "home_point_diff_badness",
-                "home_badness",
-            ]
-        ].rename(columns={
-            "home_name": "team",
-            "home_win_badness": "win_badness",
-            "home_point_diff_badness": "point_diff_badness",
-            "home_badness": "badness",
-        }),
-
-        historical[
-            [
-                "date",
-                "away_name",
-                "away_win_badness",
-                "away_point_diff_badness",
-                "away_badness",
-            ]
-        ].rename(columns={
-            "away_name": "team",
-            "away_win_badness": "win_badness",
-            "away_point_diff_badness": "point_diff_badness",
-            "away_badness": "badness",
-        }),
-    ])
-
-    latest_badness = (
-        badness_performance
-        .sort_values("date")
-        .groupby("team")
-        .tail(1)
-    )
-
-    home_badness = latest_badness[
-        [
-            "team",
-            "win_badness",
-            "point_diff_badness",
-            "badness",
-        ]
-    ].rename(columns={
-        "team": "home_name",
-        "win_badness": "home_win_badness",
-        "point_diff_badness": "home_point_diff_badness",
-        "badness": "home_badness",
-    })
-
-    away_badness = latest_badness[
-        [
-            "team",
-            "win_badness",
-            "point_diff_badness",
-            "badness",
-        ]
-    ].rename(columns={
-        "team": "away_name",
-        "win_badness": "away_win_badness",
-        "point_diff_badness": "away_point_diff_badness",
-        "badness": "away_badness",
-    })
-
-    # ---------------------------------
-    # SEASON STATS FOR FUTURE GAMES
-    # ---------------------------------
-
-    season_stats = {}
-
-    if not historical.empty:
-
-        historical = historical.sort_values("date")
-
-        # Season is based on most recent game
-        current_season = historical.iloc[-1]["season"]
-
-        season_games = historical[
-            historical["season"] == current_season
-        ].copy()
-
-        # Determine which games are regular season
-        if "season_type" in season_games.columns:
-
-            regular_season = (
-                pd.to_numeric(
-                    season_games["season_type"],
-                    errors="coerce"
-                ) == 2
-            )
-
-            season_games = season_games[regular_season]
-
-        else:
-            raise ValueError(
-                f"{league} historical data is missing season_type"
-            )
-
-        season_games = season_games.sort_values("date")
-
-        # Build season record from completed games
-        for _, game in season_games.iterrows():
-
-            home_score = game["home_score"]
-            away_score = game["away_score"]
-
-            if pd.isna(home_score) or pd.isna(away_score):
-                continue
-
-            home_name = game["home_name"]
-            away_name = game["away_name"]
-
-            home_stats = season_stats.setdefault(
-                home_name,
-                {
-                    "wins": 0,
-                    "losses": 0,
-                    "points_for": 0,
-                    "points_against": 0,
-                }
-            )
-
-            away_stats = season_stats.setdefault(
-                away_name,
-                {
-                    "wins": 0,
-                    "losses": 0,
-                    "points_for": 0,
-                    "points_against": 0,
-                }
-            )
-
-            # Update wins/losses
-            if home_score > away_score:
-
-                home_stats["wins"] += 1
-                away_stats["losses"] += 1
-
-            elif away_score > home_score:
-
-                away_stats["wins"] += 1
-                home_stats["losses"] += 1
-
-            # Update points
-            home_stats["points_for"] += home_score
-            home_stats["points_against"] += away_score
-
-            away_stats["points_for"] += away_score
-            away_stats["points_against"] += home_score
-
-    home_season = pd.DataFrame(
-        [
-            {
-                "home_name": team,
-                "home_season_wins": stats["wins"],
-                "home_season_losses": stats["losses"],
-                "home_season_win_pct": (
-                    stats["wins"] /
-                    (stats["wins"] + stats["losses"])
-                    if stats["wins"] + stats["losses"] > 0
-                    else None
-                ),
-                "home_season_point_diff": (
-                    stats["points_for"] -
-                    stats["points_against"]
-                ),
-            }
-            for team, stats in season_stats.items()
-        ],
-        columns=[
-            "home_name",
-            "home_season_wins",
-            "home_season_losses",
-            "home_season_win_pct",
-            "home_season_point_diff",
-        ],
-    )
-
-    away_season = pd.DataFrame(
-        [
-            {
-                "away_name": team,
-                "away_season_wins": stats["wins"],
-                "away_season_losses": stats["losses"],
-                "away_season_win_pct": (
-                    stats["wins"] /
-                    (stats["wins"] + stats["losses"])
-                    if stats["wins"] + stats["losses"] > 0
-                    else None
-                ),
-                "away_season_point_diff": (
-                    stats["points_for"] -
-                    stats["points_against"]
-                ),
-            }
-            for team, stats in season_stats.items()
-        ],
-        columns=[
-            "away_name",
-            "away_season_wins",
-            "away_season_losses",
-            "away_season_win_pct",
-            "away_season_point_diff",
-        ],
-    )
-
-    # ---------------------------------
-    # ATTACH TO FUTURE GAMES
+    # ENSURE FETCHED GAMES HAVE A SEASON
     # ---------------------------------
 
     if not fetched_games.empty:
 
-        fetched_games = (
-            fetched_games
-            .merge(
-                home,
-                on="home_name",
-                how="left"
+        if "season" not in fetched_games.columns:
+            fetched_games["season"] = np.nan
+
+        missing_season = fetched_games["season"].isna()
+
+        if missing_season.any():
+
+            # Determine when each season begins in processed data
+            season_calendar = (
+                historical[["date", "season"]]
+                .dropna()
+                .groupby("season", as_index=False)["date"]
+                .min()
+                .rename(columns={"date": "season_start"})
+                .sort_values("season_start")
             )
-            .merge(
-                away,
-                on="away_name",
-                how="left"
+
+            if not season_calendar.empty:
+
+                missing_games = fetched_games.loc[
+                    missing_season,
+                    ["date"],
+                ].copy()
+
+                missing_games["_row_id"] = missing_games.index
+
+                season_lookup = pd.merge_asof(
+                    missing_games.sort_values("date"),
+                    season_calendar,
+                    left_on="date",
+                    right_on="season_start",
+                    direction="backward",
+                )
+
+                season_lookup = season_lookup.set_index("_row_id")
+
+                fetched_games.loc[
+                    missing_season,
+                    "season",
+                ] = season_lookup["season"].reindex(
+                    fetched_games.index[missing_season]
+                ).to_numpy()
+
+        if fetched_games["season"].isna().any():
+            raise ValueError(
+                f"{league.upper()} could not determine the season "
+                "for some fetched games."
             )
-            .merge(
-                home_season,
-                on="home_name",
-                how="left"
-            )
-            .merge(
-                away_season,
-                on="away_name",
-                how="left"
-            )
-            .merge(
-                home_badness,
-                on="home_name",
-                how="left"
-            )
-            .merge(
-                away_badness,
-                on="away_name",
-                how="left"
-            )
+
+    performance_columns = [
+        "win_pct",
+        "point_diff",
+        "recent_win_pct",
+        "recent_point_diff",
+        "win_badness",
+        "point_diff_badness",
+        "badness",
+    ]
+
+    required_history_columns = [
+        "home_win_pct",
+        "home_point_diff",
+        "home_recent_win_pct",
+        "home_recent_point_diff",
+        "home_win_badness",
+        "home_point_diff_badness",
+        "home_badness",
+        "away_win_pct",
+        "away_point_diff",
+        "away_recent_win_pct",
+        "away_recent_point_diff",
+        "away_win_badness",
+        "away_point_diff_badness",
+        "away_badness",
+    ]
+
+    missing_history_columns = [
+        col for col in required_history_columns
+        if col not in historical.columns
+    ]
+
+    if missing_history_columns:
+        raise ValueError(
+            f"{league.upper()} processed CSV is missing historical "
+            f"team statistics: {missing_history_columns}"
         )
 
-        # Use latest badness for future games
+    home_history = historical[
+        ["date", "season", "home_name"] +
+        [f"home_{col}" for col in performance_columns]
+    ].copy()
+
+    home_history = home_history.rename(columns={
+        "home_name": "team",
+        **{
+            f"home_{col}": col
+            for col in performance_columns
+        },
+    })
+
+    away_history = historical[
+        ["date", "season", "away_name"] +
+        [f"away_{col}" for col in performance_columns]
+    ].copy()
+
+    away_history = away_history.rename(columns={
+        "away_name": "team",
+        **{
+            f"away_{col}": col
+            for col in performance_columns
+        },
+    })
+
+    team_history = pd.concat(
+        [home_history, away_history],
+        ignore_index=True,
+    )
+
+    team_history = (
+        team_history
+        .dropna(subset=["date", "team"])
+        .sort_values("date")
+        .drop_duplicates(
+            subset=["team", "date"],
+            keep="last",
+        )
+    )
+
+    # ---------------------------------
+    # ATTACH LATEST PRIOR TEAM PERFORMANCE
+    # ---------------------------------
+
+    def attach_team_history(targets, team_column, prefix):
+
+        left = targets[
+            ["date", team_column]
+        ].copy()
+
+        left["_row_id"] = range(len(left))
+
+        left = left.rename(columns={
+            team_column: "team",
+        })
+
+        right = team_history[
+            ["date", "team"] + performance_columns
+        ].copy()
+
+        right = right.rename(columns={
+            "date": "history_date",
+        })
+
+        left = left.sort_values("date")
+        right = right.sort_values("history_date")
+
+        merged = pd.merge_asof(
+            left,
+            right,
+            left_on="date",
+            right_on="history_date",
+            by="team",
+            direction="backward",
+            allow_exact_matches=False,
+        )
+
+        merged = merged.sort_values("_row_id")
+
+        for column in performance_columns:
+            targets[f"{prefix}{column}"] = (
+                merged[column].to_numpy()
+            )
+
+    if not fetched_games.empty:
+
+        fetched_games = fetched_games.reset_index(drop=True)
+
+        attach_team_history(
+            fetched_games,
+            "home_name",
+            "home_",
+        )
+
+        attach_team_history(
+            fetched_games,
+            "away_name",
+            "away_",
+        )
+
         fetched_games["team_badness"] = (
             fetched_games["home_badness"] +
             fetched_games["away_badness"]
         ) / 2
+
+    # ---------------------------------
+    # BUILD HISTORICAL SEASON RECORDS
+    # ---------------------------------
+
+    season_history = historical[
+        [
+            "date",
+            "season",
+            "season_type",
+            "home_name",
+            "away_name",
+            "home_score",
+            "away_score",
+        ]
+    ].copy()
+
+    season_history["season_type"] = pd.to_numeric(
+        season_history["season_type"],
+        errors="coerce",
+    )
+
+    season_history = season_history[
+        season_history["season_type"] == 2
+    ].copy()
+
+    season_history["home_score"] = pd.to_numeric(
+        season_history["home_score"],
+        errors="coerce",
+    )
+
+    season_history["away_score"] = pd.to_numeric(
+        season_history["away_score"],
+        errors="coerce",
+    )
+
+    season_history = season_history.dropna(
+        subset=[
+            "date",
+            "season",
+            "home_score",
+            "away_score",
+        ]
+    )
+
+    home_season_history = pd.DataFrame({
+        "date": season_history["date"],
+        "season": season_history["season"],
+        "team": season_history["home_name"],
+        "wins": (
+            season_history["home_score"] >
+            season_history["away_score"]
+        ).astype(int),
+        "losses": (
+            season_history["home_score"] <
+            season_history["away_score"]
+        ).astype(int),
+        "points_for": season_history["home_score"],
+        "points_against": season_history["away_score"],
+    })
+
+    away_season_history = pd.DataFrame({
+        "date": season_history["date"],
+        "season": season_history["season"],
+        "team": season_history["away_name"],
+        "wins": (
+            season_history["away_score"] >
+            season_history["home_score"]
+        ).astype(int),
+        "losses": (
+            season_history["away_score"] <
+            season_history["home_score"]
+        ).astype(int),
+        "points_for": season_history["away_score"],
+        "points_against": season_history["home_score"],
+    })
+
+    season_timeline = pd.concat(
+        [
+            home_season_history,
+            away_season_history,
+        ],
+        ignore_index=True,
+    )
+
+    season_timeline = season_timeline.dropna(
+        subset=["date", "season", "team"]
+    )
+
+    season_timeline = season_timeline.sort_values("date")
+
+    # Represent performance through each historical game including that games result
+    season_timeline[
+        [
+            "wins",
+            "losses",
+            "points_for",
+            "points_against",
+        ]
+    ] = (
+        season_timeline
+        .groupby(["team", "season"])[
+            [
+                "wins",
+                "losses",
+                "points_for",
+                "points_against",
+            ]
+        ]
+        .cumsum()
+    )
+
+    season_timeline["win_pct"] = (
+        season_timeline["wins"] /
+        (
+            season_timeline["wins"] +
+            season_timeline["losses"]
+        ).replace(0, np.nan)
+    )
+
+    season_timeline["point_diff"] = (
+        season_timeline["points_for"] -
+        season_timeline["points_against"]
+    )
+
+    season_timeline = season_timeline.rename(columns={
+        "date": "history_date",
+    })
+
+    # ---------------------------------
+    # ATTACH LATEST PRIOR SEASON RECORD
+    # ---------------------------------
+
+    def attach_season_history(targets, team_column, prefix):
+
+        left = targets[
+            ["date", "season", team_column]
+        ].copy()
+
+        left["_row_id"] = range(len(left))
+
+        left = left.rename(columns={
+            team_column: "team",
+        })
+
+        right = season_timeline[
+            [
+                "history_date",
+                "season",
+                "team",
+                "wins",
+                "losses",
+                "win_pct",
+                "point_diff",
+            ]
+        ].copy()
+
+        # Normalize season dtype on both sides
+        left["season"] = pd.to_numeric(
+            left["season"],
+            errors="coerce",
+        ).astype("Int64")
+
+        right["season"] = pd.to_numeric(
+            right["season"],
+            errors="coerce",
+        ).astype("Int64")
+
+        # Remove rows without valid season or team
+        left = left.dropna(subset=["season", "team"])
+        right = right.dropna(subset=["season", "team"])
+
+        left = left.sort_values("date")
+        right = right.sort_values("history_date")
+
+        merged = pd.merge_asof(
+            left,
+            right,
+            left_on="date",
+            right_on="history_date",
+            by=["team", "season"],
+            direction="backward",
+            allow_exact_matches=False,
+        )
+
+        merged = (
+            merged
+            .set_index("_row_id")
+            .reindex(range(len(targets)))
+        )
+
+        targets[f"{prefix}season_wins"] = merged["wins"].to_numpy()
+        targets[f"{prefix}season_losses"] = merged["losses"].to_numpy()
+        targets[f"{prefix}season_win_pct"] = merged["win_pct"].to_numpy()
+        targets[f"{prefix}season_point_diff"] = merged["point_diff"].to_numpy()
+
+    if not fetched_games.empty:
+
+        attach_season_history(
+            fetched_games,
+            "home_name",
+            "home_",
+        )
+
+        attach_season_history(
+            fetched_games,
+            "away_name",
+            "away_",
+        )
+
 
     # ---------------------------------
     # COMBINE PROCESSED W/ API
