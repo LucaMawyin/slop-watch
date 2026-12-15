@@ -9,7 +9,7 @@ export default function GamesSkeleton({
 }: GamesSkeletonProps) {
     return (
         <div className="
-            mt-8
+            mt-6
             grid
             auto-rows-fr
             grid-cols-1

@@ -11,14 +11,17 @@ DATASET_SLOT_PREFIX = "slop-watch:dataset-slot:"
 MODEL_VERSIONS_PREFIX = "slop-watch:model-versions:"
 LATEST_MODEL_VERSIONS_KEY = "slop-watch:latest-model-versions"
 
-cache = redis.Redis.from_url(
+redis_pool = redis.BlockingConnectionPool.from_url(
     REDIS_URL,
     decode_responses=True,
+    max_connections=50,
+    timeout=5,
     socket_connect_timeout=2,
     socket_timeout=2,
     health_check_interval=30,
-    max_connections=20,
 )
+
+cache = redis.Redis(connection_pool=redis_pool)
 
 def debug_redis_connection():
     try:
@@ -52,19 +55,11 @@ def make_cache_key(endpoint: str, version: int, params: dict):
 
 
 def get_cached(key: str):
-
     try:
-
         result = cache.get(key)
 
         if result is None:
-            print(f"REDIS DIAGNOSTIC: MISS key={key}", flush=True)
-            print(f"REDIS DIAGNOSTIC: EXISTS={cache.exists(key)}", flush=True)
-            print(f"\n{'-' * 65}\n", flush=True)
             return None
-        else:
-            print(f"REDIS DIAGNOSTIC: HIT key={key}", flush=True)
-            print(f"\n{'-' * 65}\n", flush=True)
 
         return json.loads(result)
 
