@@ -168,7 +168,10 @@ async def team(league: str, team_slug: str, request: Request):
             if is_team_refresh_cancelled(team_refresh_generation):
                 raise InterruptedError("Team refresh cancelled")
 
-            await acquire_team_prediction(team_refresh_generation)
+            await acquire_team_prediction(
+                team_refresh_generation,
+                is_team_refresh_cancelled,
+            )
 
             try:
                 # Check again after acquiring priority gate
@@ -204,7 +207,6 @@ async def team(league: str, team_slug: str, request: Request):
                     team_slug,
                     team_id,
                     team_name,
-                    version,
                     processed_path,
                     games,
                 )
