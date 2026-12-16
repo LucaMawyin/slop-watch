@@ -25,9 +25,7 @@ from services.update_metadata import (
     update_metadata,
     current_timestamp,
 )
-from services.games import (
-    validate_games_against_processed
-)
+from services.validation import validate_games_against_processed
 from services.slugify import (
     slugify
 )
