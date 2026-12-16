@@ -15,7 +15,6 @@ from config.sports import (
     encode_game_status,
     encode_game_phase,
 )
-from services.games import fetch_schedule
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
@@ -612,6 +611,8 @@ def get_performance(
     return performance
 
 def get_future_games(prediction_date=None, days_ahead=30, league="nba"):
+
+    from services.games import fetch_schedule
 
     start_time = time.perf_counter()
 
