@@ -537,7 +537,10 @@ def persist_completed_games_batch(
 
         rebuilt_ids = rebuilt["game_id"].apply(normalize_game_id)
 
-        # Validate every recovered game.
+
+        # Validate every recovered game and retain its processed row.
+        completed_rows = {}
+
         for game_id in normalized_games:
 
             completed = rebuilt[
@@ -559,6 +562,8 @@ def persist_completed_games_batch(
                     f"Game {game_id} has missing scores after processing"
                 )
 
+            completed_rows[game_id] = completed
+
         # ---------------------------------
         # BACK UP ORIGINAL FILES
         # ---------------------------------
@@ -576,22 +581,56 @@ def persist_completed_games_batch(
         os.replace(processed_temp, processed_path)
         processed_replaced = True
 
+
+        def optional_float(row, column):
+            if column not in row.index:
+                return None
+
+            value = row[column]
+
+            return float(value) if pd.notna(value) else None
+
+
+        def optional_int(row, column):
+            if column not in row.index:
+                return None
+
+            value = row[column]
+
+            return int(value) if pd.notna(value) else None
+
+
         return {
             game_id: {
                 "home_score": (
-                    int(game["home_score"])
-                    if float(game["home_score"]).is_integer()
-                    else float(game["home_score"])
+                    int(row["home_score"])
+                    if float(row["home_score"]).is_integer()
+                    else float(row["home_score"])
                 ),
                 "away_score": (
-                    int(game["away_score"])
-                    if float(game["away_score"]).is_integer()
-                    else float(game["away_score"])
+                    int(row["away_score"])
+                    if float(row["away_score"]).is_integer()
+                    else float(row["away_score"])
                 ),
-                "game_phase": game.get("game_phase"),
-                "phase_detail": game.get("phase_detail"),
+                "game_phase": optional_int(row, "game_phase"),
+                "phase_detail": (
+                    row["phase_detail"]
+                    if "phase_detail" in row.index
+                    and pd.notna(row["phase_detail"])
+                    else None
+                ),
+                "actual_slop": optional_float(row, "actual_slop"),
+                "actual_watchability": optional_float(
+                    row, "actual_watchability"
+                ),
+                "slop_percentile": optional_float(
+                    row, "slop_percentile"
+                ),
+                "watchability_percentile": optional_float(
+                    row, "watchability_percentile"
+                ),
             }
-            for game_id, game in normalized_games.items()
+            for game_id, row in completed_rows.items()
         }
 
     except Exception:

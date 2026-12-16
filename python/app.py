@@ -58,10 +58,8 @@ from services.dataset import (
     begin_dataset_write,
     end_dataset_write,
     upgrade_dataset_reader,
-    end_dataset_write,
 )
 from services.live_persistence import (
-    persist_completed_game,
     persist_completed_games_batch,
     normalize_game_id,
 )
@@ -74,6 +72,106 @@ from services.update_metadata import (
 LIVE_SCORE_CACHE_SECONDS = 30
 LIVE_SCORE_SEMAPHORE = asyncio.Semaphore(4)
 PREDICTION_SEMAPHORE = asyncio.Semaphore(4)
+
+# ---------------------------------
+# COMPLETED GAME BATCHING
+# ---------------------------------
+
+COMPLETED_GAME_BATCH_DELAY = 0.35
+
+completed_game_batches = {}
+completed_game_batch_lock = asyncio.Lock()
+
+
+async def flush_completed_game_batch(key, batch):
+    await asyncio.sleep(COMPLETED_GAME_BATCH_DELAY)
+
+    async with completed_game_batch_lock:
+        if completed_game_batches.get(key) is not batch:
+            return
+
+        completed_game_batches.pop(key, None)
+
+    slot, league = key
+
+    try:
+        # Acquire writer lock once for entire batch
+        await run_in_threadpool(begin_dataset_write, slot)
+
+        try:
+            results = await run_in_threadpool(
+                persist_completed_games_batch,
+                league=league,
+                games=list(batch["games"].values()),
+                slot=slot,
+            )
+        finally:
+            await run_in_threadpool(end_dataset_write, slot)
+
+        # Validate entire result before resolving any requests
+        missing = set(batch["games"]) - set(results)
+
+        if missing:
+            raise RuntimeError(
+                f"Batch returned no results for games: {sorted(missing)}"
+            )
+
+        # Return each games own result to its waiting request
+        for game_id, waiters in batch["waiters"].items():
+            for future in waiters:
+                if not future.done():
+                    future.set_result(results[game_id])
+
+        print(
+            f"[BATCH PERSIST] {league.upper()} | "
+            f"{len(batch['games'])} games persisted in one rebuild",
+            flush=True,
+        )
+
+    except Exception as exc:
+        print(
+            f"[BATCH PERSIST ERROR] {league.upper()}: {exc}",
+            flush=True,
+        )
+
+        for waiters in batch["waiters"].values():
+            for future in waiters:
+                if not future.done():
+                    future.set_exception(exc)
+
+
+async def enqueue_completed_game(league, slot, game):
+    game_id = normalize_game_id(game["game_id"])
+    key = (slot, league)
+
+    future = asyncio.get_running_loop().create_future()
+
+    async with completed_game_batch_lock:
+        batch = completed_game_batches.get(key)
+
+        if batch is None:
+            batch = {
+                "games": {},
+                "waiters": {},
+            }
+
+            completed_game_batches[key] = batch
+
+            batch["task"] = asyncio.create_task(
+                flush_completed_game_batch(key, batch)
+            )
+
+        # Only persist each game once in this batch
+        if game_id not in batch["games"]:
+            batch["games"][game_id] = {
+                **game,
+                "game_id": game_id,
+            }
+
+        # Multiple requests for same game receive same result
+        batch["waiters"].setdefault(game_id, []).append(future)
+
+    return await future
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -3613,7 +3711,7 @@ async def game_score(game_id: str, request: Request):
     )
 
     # ---------------------------------
-    # PERSIST NEWLY COMPLETED GAME
+    # PERSIST NEWLY COMPLETED GAME (BATCHED)
     # ---------------------------------
 
     is_completed = (
@@ -3626,52 +3724,53 @@ async def game_score(game_id: str, request: Request):
 
         print(
             f"SCORE {game_id}: game completed; "
-            f"persisting to dataset without cache updates",
+            f"queuing for batch persistence",
             flush=True,
         )
 
         slot = request.state.dataset_slot
 
-        request.state.dataset_reader_released = True
-
+        # Release this requests reader lease BEFORE waiting for batch
+        # Otherwise the batch writer could wait on requests that are
+        # themselves waiting for batch to finish
         try:
             await run_in_threadpool(
-                upgrade_dataset_reader,
+                release_dataset_reader,
                 slot,
             )
 
-        except TimeoutError as e:
+            request.state.dataset_reader_released = True
 
+        except Exception as e:
             print(
-                f"SCORE {game_id}: dataset lock upgrade failed: {e}",
+                f"SCORE {game_id}: failed to release dataset reader: {e}",
                 flush=True,
             )
 
             return JSONResponse(
                 status_code=503,
                 content={
-                    "error": "Could not acquire dataset writer lock"
+                    "error": "Could not release dataset reader"
                 },
             )
 
         try:
-
-            result = await run_in_threadpool(
-                persist_completed_game,
+            result = await enqueue_completed_game(
                 league=league,
-                game_id=game_id,
-                home_score=home_score,
-                away_score=away_score,
-                game_data=game_data,
-                game_phase=game_phase,
-                phase_detail=phase_detail,
                 slot=slot,
+                game={
+                    "game_id": game_id,
+                    "home_score": home_score,
+                    "away_score": away_score,
+                    "game_phase": game_phase,
+                    "phase_detail": phase_detail,
+                    "game_data": game_data,
+                },
             )
 
         except Exception as e:
-
             print(
-                f"SCORE {game_id}: completed game persistence failed: {e}",
+                f"SCORE {game_id}: batched persistence failed: {e}",
                 flush=True,
             )
 
@@ -3682,15 +3781,8 @@ async def game_score(game_id: str, request: Request):
                 },
             )
 
-        finally:
-
-            await run_in_threadpool(
-                end_dataset_write,
-                slot,
-            )
-
         print(
-            f"SCORE {game_id}: successfully persisted completed game",
+            f"SCORE {game_id}: successfully persisted through batch",
             flush=True,
         )
 
@@ -3703,7 +3795,6 @@ async def game_score(game_id: str, request: Request):
 
         if base_url and secret:
 
-            # Get team information from the original game metadata.
             home_name = (
                 game_data.get("home_name")
                 if game_data else None
@@ -3764,14 +3855,13 @@ async def game_score(game_id: str, request: Request):
                 flush=True,
             )
 
-        # Return immediately & do not execute any redis writes
         return cached_response({
             "game_id": int(game_id),
             "home_score": result["home_score"],
             "away_score": result["away_score"],
             "status": encode_game_status("FINAL"),
-            "game_phase": game_phase,
-            "phase_detail": phase_detail,
+            "game_phase": result.get("game_phase", game_phase),
+            "phase_detail": result.get("phase_detail", phase_detail),
             "phase_remaining": phase_remaining,
             "actual_slop": result["actual_slop"],
             "actual_watchability": result["actual_watchability"],
