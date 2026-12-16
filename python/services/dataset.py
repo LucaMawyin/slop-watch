@@ -1,6 +1,7 @@
 
 from pathlib import Path
 from threading import Condition
+import pandas as pd
 
 from config.sports import SPORT_CONFIG
 
@@ -164,3 +165,45 @@ def upgrade_dataset_reader(slot: str, timeout: int = 300):
                 _active_readers[slot] += 1
 
             _reader_condition.notify_all()
+
+
+
+def validate_dataset_slot(slot: str):
+
+    if slot not in ("primary", "candidate"):
+        raise ValueError("Slot must be primary or candidate")
+
+    for league in SPORT_CONFIG:
+
+        raw_path, processed_path = get_dataset_paths(
+            league,
+            slot,
+        )
+
+        for path in (raw_path, processed_path):
+
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"Missing {league.upper()} dataset: {path}"
+                )
+
+            if path.stat().st_size == 0:
+                raise RuntimeError(
+                    f"Empty {league.upper()} dataset: {path}"
+                )
+
+        processed_columns = pd.read_csv(
+            processed_path,
+            nrows=0,
+        ).columns
+
+        if "season_type" not in processed_columns:
+            raise RuntimeError(
+                f"{league.upper()} processed dataset is missing "
+                f"'season_type': {processed_path}"
+            )
+
+    print(
+        f"DATASET VALIDATION PASSED: {slot}",
+        flush=True,
+    )

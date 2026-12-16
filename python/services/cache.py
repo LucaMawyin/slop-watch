@@ -4,8 +4,33 @@ import json
 import hashlib
 import time
 import threading
+import os
+from fastapi import Request, HTTPException
+
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
+import pandas as pd
+import numpy as np
+import time
+import requests
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
+
 from services.json import json_safe
 from config.cache import REDIS_URL
+from config.sports import SPORT_CONFIG
+from services.update_metadata import (
+    update_metadata,
+    current_timestamp,
+)
+from services.games import (
+    validate_games_against_processed
+)
+from services.slugify import (
+    slugify
+)
 
 ACTIVE_VERSION_KEY = "slop-watch:active-data-version"
 DATASET_SLOT_PREFIX = "slop-watch:dataset-slot:"
@@ -27,6 +52,7 @@ cache = redis.Redis(connection_pool=redis_pool)
 MODEL_VERSIONS_CACHE = {}
 MODEL_VERSIONS_LOCK = threading.Lock()
 MODEL_VERSIONS_CACHE_MAX = 128
+WARM_CACHE_WORKERS = 1
 
 def debug_redis_connection():
     try:
@@ -72,6 +98,7 @@ def get_cached(key: str):
         print(f"Redis read failed: {e}", flush=True)
         return None
 
+
 def get_cached_many(keys: list[str]) -> list:
 
     try:
@@ -106,6 +133,7 @@ def set_cached(key: str, content, ttl: int = 86400) -> bool:
     except (redis.RedisError, TypeError, ValueError) as e:
         print(f"Redis write failed: {e}", flush=True)
         return False
+
 
 def get_active_version() -> int:
     try:
@@ -382,3 +410,671 @@ def delete_cached(key: str) -> bool:
             flush=True,
         )
         return False
+
+
+def is_authorized_cache_warm(request: Request):
+    expected_secret = os.environ.get("CACHE_WARM_KEY")
+    provided_secret = request.headers.get("X-Cache-Warm-Key")
+    candidate_version = request.query_params.get("version")
+
+    if not expected_secret or provided_secret != expected_secret:
+        return False
+
+    try:
+        int(candidate_version)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def cached_response(content):
+
+    def sanitize_json(value):
+        if isinstance(value, dict):
+            return {
+                key: sanitize_json(item)
+                for key, item in value.items()
+            }
+
+        if isinstance(value, (list, tuple)):
+            return [
+                sanitize_json(item)
+                for item in value
+            ]
+
+        if isinstance(value, (float, np.floating)):
+            return float(value) if np.isfinite(value) else None
+
+        if isinstance(value, np.integer):
+            return int(value)
+
+        if pd.isna(value):
+            return None
+
+        return value
+
+    safe_content = sanitize_json(content)
+
+    return JSONResponse(
+        content=jsonable_encoder(safe_content),
+        headers={
+            "Cache-Control": "no-store",
+            "Cloudflare-CDN-Cache-Control": "no-store",
+        },
+    )
+
+
+def cache_result(
+    request: Request,
+    key: str,
+    content,
+    ttl: int = 86400,
+):
+    saved = set_cached(key, content, ttl)
+
+    expected_secret = os.environ.get("CACHE_WARM_KEY")
+    provided_secret = request.headers.get("X-Cache-Warm-Key")
+
+    is_cache_warm = (
+        expected_secret
+        and provided_secret == expected_secret
+        and request.query_params.get("version") is not None
+    )
+
+    if is_cache_warm and not saved:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Failed to write cache key: {key}",
+        )
+
+    return saved
+
+
+def warm_cache(version: int):
+    base_url = os.environ.get("NEXT_PUBLIC_API_URL")
+    secret = os.environ.get("CACHE_WARM_KEY")
+
+    if not base_url or not secret:
+        print("Cache warming configuration is missing.", flush=True)
+        return False
+
+    headers = {
+        "X-Cache-Warm-Key": secret,
+    }
+
+    failure_reasons = []
+
+    success = True
+
+    warm_start = time.perf_counter()
+
+    def log(message):
+        elapsed = time.perf_counter() - warm_start
+        print(f"[WARM +{elapsed:.2f}s] {message}", flush=True)
+
+    today = datetime.now(ZoneInfo("America/Toronto")).date()
+    start = (today - timedelta(days=60)).isoformat()
+    end = (today + timedelta(days=60)).isoformat()
+
+    # Only get first week of game previews either way
+    preview_start = (today - timedelta(days=30)).isoformat()
+    preview_end = (today + timedelta(days=30)).isoformat()
+
+    # ---------------------------------
+    # WARM ALL GAMES
+    # ---------------------------------
+
+    all_games = []
+    all_games_success = False
+
+    try:
+        log(f"START all-games request: {start} to {end}")
+
+        response = requests.get(
+            f"{base_url}/api/games",
+            params={
+                "start": start,
+                "end": end,
+                "version": version,
+            },
+            headers=headers,
+            timeout=(15, 300),
+        )
+
+        log(f"All-games HTTP response: {response.status_code}")
+
+        response.raise_for_status()
+
+        all_games = response.json()
+        all_games_success = True
+
+        log(f"SUCCESS all-games request: {len(all_games)} games")
+
+    except Exception as e:
+        log(f"FAILED all-games request: {repr(e)}")
+
+    # ---------------------------------
+    # FALLBACK: WARM GAMES PER LEAGUE
+    # ---------------------------------
+
+    if not all_games_success:
+
+        log("All-games request failed. Falling back to individual leagues.")
+
+        fallback_success = True
+
+        for league in SPORT_CONFIG:
+            try:
+                log(f"START {league} games fallback request")
+
+                response = requests.get(
+                    f"{base_url}/api/games",
+                    params={
+                        "league": league,
+                        "start": start,
+                        "end": end,
+                        "version": version,
+                    },
+                    headers=headers,
+                    timeout=(15, 300),
+                )
+
+                log(f"{league} games HTTP response: {response.status_code}")
+
+                response.raise_for_status()
+
+                league_games = response.json()
+                all_games.extend(league_games)
+
+                log(f"SUCCESS {league} games: {len(league_games)} games")
+
+            except Exception as e:
+                fallback_success = False
+
+                log(f"FAILED {league} games fallback: {repr(e)}")
+
+        if not fallback_success:
+            success = False
+            failure_reasons.append("One or more league game requests failed")
+
+    # Remove duplicates
+    unique_games = {}
+
+    for game in all_games:
+        key = (
+            game.get("league"),
+            str(game.get("game_id")),
+        )
+        unique_games[key] = game
+
+    all_games = list(unique_games.values())
+
+    # ---------------------------------
+    # VALIDATE AGAINST PROCESSED CSV
+    # ---------------------------------
+
+    log(
+        f"Starting processed CSV validation "
+        f"for {len(all_games)} unique games"
+    )
+
+    candidate_slot = get_dataset_slot(version)
+
+    log(
+        f"Validating against dataset slot: {candidate_slot}"
+    )
+
+    validation_passed = validate_games_against_processed(
+        all_games,
+        slot=candidate_slot,
+    )
+
+    if not validation_passed:
+        success = False
+        failure_reasons.append("Processed CSV validation failed")
+
+    else:
+
+        log(
+            "VALIDATION PASSED. All games match processed CSV."
+        )
+
+    # ---------------------------------
+    # WARM TEAM LISTS AND COLLECT ALL TEAMS
+    # ---------------------------------
+
+    teams_to_warm = set()
+    teams_cached = 0
+
+    for league in SPORT_CONFIG:
+        try:
+            log(f"START {league} teams request")
+
+            response = requests.get(
+                f"{base_url}/api/teams",
+                params={
+                    "league": league,
+                    "version": version,
+                },
+                headers=headers,
+                timeout=(15, 300),
+            )
+
+            log(f"{league} teams HTTP response: {response.status_code}")
+
+            response.raise_for_status()
+
+            teams = response.json()
+
+            log(f"SUCCESS {league} teams list: {len(teams)} teams")
+
+            for team in teams:
+                team_name = team.get("name")
+                team_id = team.get("id")
+
+                if not team_name:
+                    continue
+
+                team_cache_key = make_cache_key(
+                    "team",
+                    version,
+                    {
+                        "league": league,
+                        "team_slug": slugify(team_name),
+                        "team_id": str(team_id) if team_id is not None else None,
+                    },
+                )
+
+                if get_cached(team_cache_key) is None:
+                    teams_to_warm.add((
+                        league,
+                        str(team_name),
+                        str(team_id) if team_id is not None else None,
+                    ))
+                else:
+                    teams_cached += 1
+
+        except Exception as e:
+            success = False
+            failure_reasons.append(
+                f"{league} team-list warming failed: {repr(e)}"
+            )
+            log(f"FAILED {league} teams list: {repr(e)}")
+
+    # ---------------------------------
+    # COLLECT UNIQUE TEAMS AND GAMES
+    # ---------------------------------
+
+    log(
+        f"Starting game collection from {len(all_games)} unique games"
+    )
+
+    games_to_warm = set()
+    games_cached = 0
+
+    for game in all_games:
+
+        league = game.get("league")
+        game_id = game.get("game_id")
+        game_date = game.get("date")
+
+        if not league:
+            continue
+
+        # Collect game details within preview date range
+        if game_id is not None and game_date:
+
+            try:
+                game_timestamp = pd.Timestamp(game_date)
+
+                if game_timestamp.tzinfo is None:
+                    game_timestamp = game_timestamp.tz_localize("UTC")
+
+                # Match the frontend's getLocalDate() timezone
+                game_date_str = game_timestamp.tz_convert(
+                    ZoneInfo("America/Toronto")
+                ).strftime("%Y-%m-%d")
+
+                if preview_start <= game_date_str <= preview_end:
+
+                    game_cache_key = make_cache_key(
+                        "game",
+                        version,
+                        {
+                            "game_id": str(game_id),
+                            "league": league,
+                            "date": game_date_str,
+                        },
+                    )
+
+                    if get_cached(game_cache_key) is None:
+                        games_to_warm.add((
+                            str(game_id),
+                            league,
+                            game_date_str,
+                        ))
+                    else:
+                        games_cached += 1
+
+            except Exception as e:
+                log(
+                    f"Invalid game date for {league} / {game_id}: {e}"
+                )
+
+    log(
+        f"Collection complete: "
+        f"{teams_cached} team hits, "
+        f"{len(teams_to_warm)} team misses, "
+        f"{games_cached} game hits, "
+        f"{len(games_to_warm)} game misses"
+    )
+
+    # ---------------------------------
+    # WARM TEAM PAGES
+    # ---------------------------------
+
+    def warm_team(team_data):
+
+        league, team_name, team_id = team_data
+        slug = slugify(team_name)
+
+        print(
+            f"[WARM REQUEST START] TEAM {league} / {team_name}",
+            flush=True,
+        )
+
+        params = {"version": version}
+
+        if team_id:
+            params["id"] = team_id
+
+        response = requests.get(
+            f"{base_url}/api/team/{league}/{slug}",
+            params=params,
+            headers=headers,
+            timeout=(5, 60),
+        )
+
+        response.raise_for_status()
+
+        return f"{league} / {team_name}"
+
+    # ---------------------------------
+    # WARM GAME PAGES
+    # ---------------------------------
+
+    def warm_game(game_data):
+
+        game_id, league, game_date = game_data
+
+        print(
+            f"[WARM REQUEST START] GAME {league} / {game_id}",
+            flush=True,
+        )
+
+        response = requests.get(
+            f"{base_url}/api/game/{game_id}",
+            params={
+                "league": league,
+                "date": game_date,
+                "version": version,
+            },
+            headers=headers,
+            timeout=(5, 60),
+        )
+
+        response.raise_for_status()
+
+        return f"{league} / Game {game_id}"
+
+    # ---------------------------------
+    # EXECUTE FULL WARMING
+    # ---------------------------------
+
+    total_tasks = len(teams_to_warm) + len(games_to_warm)
+    log(f"Submitting {total_tasks} detail requests to {WARM_CACHE_WORKERS} workers")
+
+    print(
+        f"[WARM] Starting detail cache warming: "
+        f"{len(teams_to_warm)} teams, "
+        f"{len(games_to_warm)} games, "
+        f"{total_tasks} total requests",
+        flush=True,
+    )
+
+    def run_warm_task(task_number, task_type, task_data, warm_function):
+        max_attempts = 5
+        last_error = None
+
+        for attempt in range(1, max_attempts + 1):
+            task_start = time.perf_counter()
+
+            try:
+                result = warm_function(task_data)
+                elapsed = time.perf_counter() - task_start
+
+                print(
+                    f"[WARM {task_number}/{total_tasks}] SUCCESS "
+                    f"{task_type}: {result} "
+                    f"(attempt {attempt}/{max_attempts}, {elapsed:.2f}s)",
+                    flush=True,
+                )
+
+                return task_type, task_data, result, elapsed, None
+
+            except Exception as e:
+                last_error = repr(e)
+                elapsed = time.perf_counter() - task_start
+
+                print(
+                    f"[WARM {task_number}/{total_tasks}] FAILED "
+                    f"{task_type}: {task_data} "
+                    f"(attempt {attempt}/{max_attempts}, {elapsed:.2f}s) "
+                    f"- {last_error}",
+                    flush=True,
+                )
+
+                if attempt < max_attempts:
+                    delay = min(attempt * 5, 30)
+
+                    print(
+                        f"[WARM {task_number}/{total_tasks}] "
+                        f"Retrying in {delay}s...",
+                        flush=True,
+                    )
+
+                    time.sleep(delay)
+
+        return task_type, task_data, None, (
+            time.perf_counter() - task_start
+        ), last_error
+
+    with ThreadPoolExecutor(max_workers=WARM_CACHE_WORKERS) as executor:
+
+        tasks = {}
+
+        task_number = 0
+
+        for team_data in teams_to_warm:
+            task_number += 1
+
+            future = executor.submit(
+                run_warm_task,
+                task_number,
+                "team",
+                team_data,
+                warm_team,
+            )
+
+            tasks[future] = "team"
+
+        for game_data in games_to_warm:
+            task_number += 1
+
+            future = executor.submit(
+                run_warm_task,
+                task_number,
+                "game",
+                game_data,
+                warm_game,
+            )
+
+            tasks[future] = "game"
+
+        completed_teams = 0
+        completed_games = 0
+        completed = 0
+
+        for future in as_completed(tasks):
+
+            task_type = tasks[future]
+            completed += 1
+
+            try:
+                result_type, task_data, result, elapsed, error = future.result()
+
+                if error:
+                    success = False
+                    failure_reasons.append(
+                        f"{result_type} warming failed: {task_data} - {error}"
+                    )
+
+                elif result_type == "team":
+                    completed_teams += 1
+
+                else:
+                    completed_games += 1
+
+                print(
+                    f"[WARM] PROGRESS {completed}/{total_tasks} "
+                    f"| Teams: {completed_teams}/{len(teams_to_warm)} "
+                    f"| Games: {completed_games}/{len(games_to_warm)} "
+                    f"| Elapsed: {time.perf_counter() - warm_start:.1f}s",
+                    flush=True,
+                )
+
+            except Exception as e:
+                success = False
+
+                print(
+                    f"[WARM] UNEXPECTED ERROR {task_type}: {e}",
+                    flush=True,
+                )
+
+    print(
+        f"[WARM] Detail cache warming finished: "
+        f"{completed_teams}/{len(teams_to_warm)} teams, "
+        f"{completed_games}/{len(games_to_warm)} games "
+        f"in {time.perf_counter() - warm_start:.2f}s",
+        flush=True,
+    )
+
+    if failure_reasons:
+        print("[WARM] FAILED SUMMARY:", flush=True)
+
+        for reason in failure_reasons:
+            print(f"[WARM] FAILURE: {reason}", flush=True)
+
+    else:
+        print("[WARM] ALL CACHE WARMING STEPS PASSED", flush=True)
+
+    if success:
+        update_metadata(
+            last_cache_warm=current_timestamp(),
+            data_version=str(version),
+        )
+
+    return success
+
+
+
+def refresh_team_cache(
+    base_url: str,
+    secret: str,
+    version: int,
+    league: str,
+    team_name: str,
+    team_id=None,
+):
+    if not team_name:
+        return False
+
+    team_slug = slugify(team_name)
+
+    params = {
+        "version": version,
+        "refresh": "true",
+    }
+
+    if team_id is not None:
+        params["id"] = str(team_id)
+
+    response = requests.get(
+        f"{base_url}/api/team/{league}/{team_slug}",
+        params=params,
+        headers={
+            "X-Cache-Warm-Key": secret,
+        },
+        timeout=(5, 60),
+    )
+
+    response.raise_for_status()
+
+    print(
+        f"[TEAM CACHE] Successfully refreshed "
+        f"{league} / {team_name}",
+        flush=True,
+    )
+
+    return True
+
+    
+def apply_cached_live_score(game: dict, cached_score: dict | None):
+    if cached_score is None:
+        return game
+
+    for field in (
+        "home_score",
+        "away_score",
+        "status",
+        "game_phase",
+        "phase_detail",
+        "phase_remaining",
+        "actual_slop",
+        "actual_watchability",
+        "watchability_percentile",
+        "slop_percentile",
+    ):
+        value = cached_score.get(field)
+
+        if value is not None:
+            game[field] = value
+
+    return game
+
+
+def apply_live_score(game: dict, league: str, game_date: str):
+    timestamp = pd.Timestamp(game_date)
+
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.tz_localize("UTC")
+
+    cache_date = timestamp.tz_convert(
+        ZoneInfo("America/Toronto")
+    ).strftime("%Y-%m-%d")
+
+    score_cache_key = make_cache_key(
+        "live-score",
+        1,
+        {
+            "league": league,
+            "game_id": str(game["game_id"]),
+            "date": cache_date,
+        },
+    )
+
+    return apply_cached_live_score(
+        game,
+        get_cached(score_cache_key),
+    )
+

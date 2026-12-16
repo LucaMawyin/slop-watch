@@ -5,15 +5,48 @@ from pandas.errors import DtypeWarning
 import numpy as np
 import warnings
 from pathlib import Path
+import queue
+import itertools
+from concurrent.futures import ThreadPoolExecutor, as_completed, Future
+import asyncio
 
-from config.sports import (
-    SPORT_CONFIG, 
-    MODEL_FEATURES,
-)
+from config.sports import SPORT_CONFIG
 from services.games import get_games
 from services.data_cache import get_processed_data
+from services.refresh import is_team_refresh_cancelled
+
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
+
+
+# ---------------------------------
+# PRIORITY PREDICTION SCHEDULER
+# ---------------------------------
+
+PREDICTION_QUEUE = queue.PriorityQueue()
+PREDICTION_SEQUENCE = itertools.count()
+PREDICTION_GATE = asyncio.Condition()
+ACTIVE_TEAM_PREDICTIONS = 0
+GAMES_WAITING = 0
+GAMES_RUNNING = False
+
+# ---------------------------------
+# PREDICTION PRIORITY GATE
+# ---------------------------------
+
+# Prevent overlapping requests from predicting same league
+# using same dataset/model generation simultaneously
+LEAGUE_PREDICTION_LOCKS = {}
+LEAGUE_PREDICTION_LOCKS_GUARD = asyncio.Lock()
+
+
+async def get_league_prediction_lock(key):
+    async with LEAGUE_PREDICTION_LOCKS_GUARD:
+        if key not in LEAGUE_PREDICTION_LOCKS:
+            LEAGUE_PREDICTION_LOCKS[key] = asyncio.Lock()
+
+        return LEAGUE_PREDICTION_LOCKS[key]
+
 
 def predict(
     start_date=None,
@@ -322,6 +355,174 @@ def predict(
 
     return games
 
-if __name__ == "__main__":
-    predictions = predict(
+
+def prediction_worker():
+    while True:
+        priority, sequence, future, kwargs = (
+            PREDICTION_QUEUE.get()
+        )
+
+        try:
+            if future.set_running_or_notify_cancel():
+
+                print(
+                    f"[PREDICTION QUEUE] STARTING | "
+                    f"Priority: {priority} | "
+                    f"Sequence: {sequence} | "
+                    f"League: {kwargs.get('league')}",
+                    flush=True,
+                )
+
+                try:
+                    cancel_check = kwargs.get("cancel_check")
+
+                    if cancel_check and cancel_check():
+                        raise InterruptedError("Team refresh cancelled")
+
+                    start_time = time.perf_counter()
+
+                    print(
+                        f"[PREDICTION QUEUE] EXECUTING | "
+                        f"Priority: {priority} | "
+                        f"Sequence: {sequence}",
+                        flush=True,
+                    )
+
+                    result = predict(**kwargs)
+
+                    elapsed = time.perf_counter() - start_time
+
+                    print(
+                        f"[PREDICTION QUEUE] FINISHED | "
+                        f"Priority: {priority} | "
+                        f"Sequence: {sequence} | "
+                        f"Time: {elapsed:.2f}s",
+                        flush=True,
+                    )
+
+                    future.set_result(result)
+                except Exception as exc:
+                    future.set_exception(exc)
+
+        finally:
+            PREDICTION_QUEUE.task_done()
+
+
+def submit_prediction(priority, **kwargs):
+
+    future = Future()
+
+    PREDICTION_QUEUE.put((
+        priority,
+        next(PREDICTION_SEQUENCE),
+        future,
+        kwargs,
+    ))
+
+    return future
+
+
+async def run_prediction(priority, **kwargs):
+
+    print(
+        f"[PREDICTION SUBMITTED] Priority: {priority} | "
+        f"League: {kwargs.get('league')}",
+        flush=True,
     )
+
+    cancel_check = kwargs.get("cancel_check")
+
+    future = submit_prediction(
+        priority,
+        **kwargs,
+    )
+
+    wrapped_future = asyncio.wrap_future(future)
+
+    # Consume a possible exception if the request stops waiting
+    # while an already-running worker finishes.
+    def consume_exception(done_future):
+        if not done_future.cancelled():
+            done_future.exception()
+
+    wrapped_future.add_done_callback(consume_exception)
+
+    while True:
+
+        if cancel_check and cancel_check():
+
+            # If the job hasn't started, this removes its ability
+            # to execute when a worker eventually reaches it.
+            future.cancel()
+
+            raise InterruptedError("Team refresh cancelled")
+
+        try:
+            return await asyncio.wait_for(
+                asyncio.shield(wrapped_future),
+                timeout=0.1,
+            )
+
+        except asyncio.TimeoutError:
+            continue
+
+
+def run_prediction_sync(priority, **kwargs):
+
+    future = submit_prediction(
+        priority,
+        **kwargs,
+    )
+
+    return future.result()
+
+
+async def acquire_team_prediction(generation):
+    global ACTIVE_TEAM_PREDICTIONS
+
+    while not is_team_refresh_cancelled(generation):
+
+        async with PREDICTION_GATE:
+            try:
+                await asyncio.wait_for(
+                    PREDICTION_GATE.wait_for(
+                        lambda: (
+                            GAMES_WAITING == 0
+                            and not GAMES_RUNNING
+                        )
+                    ),
+                    timeout=0.1,
+                )
+
+            except asyncio.TimeoutError:
+                continue
+
+            if is_team_refresh_cancelled(generation):
+                raise InterruptedError("Team refresh cancelled")
+
+            ACTIVE_TEAM_PREDICTIONS += 1
+
+            print(
+                f"[PRIORITY] TEAM ACQUIRED GATE | "
+                f"Active teams: {ACTIVE_TEAM_PREDICTIONS}",
+                flush=True,
+            )
+
+            return
+
+    raise InterruptedError("Team refresh cancelled")
+
+
+async def release_team_prediction():
+
+    global ACTIVE_TEAM_PREDICTIONS
+
+    async with PREDICTION_GATE:
+        ACTIVE_TEAM_PREDICTIONS -= 1
+        PREDICTION_GATE.notify_all()
+
+
+
+
+if __name__ == "__main__":
+    predictions = predict()

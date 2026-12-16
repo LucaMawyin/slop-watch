@@ -1,12 +1,22 @@
 
 import pandas as pd
+import numpy as np
 from pandas.errors import DtypeWarning
 from config.sports import SPORT_CONFIG
 import warnings
+import time
+import asyncio
 
 from services.data_cache import get_processed_data
+from services.slugify import slugify
+from services.json import json_safe
+from services.refresh import (
+    is_team_refresh_cancelled,
+)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
+
+TEAM_REFRESH_SEMAPHORE = asyncio.Semaphore(3)
 
 
 def get_teams(league, raw_path=None, processed_path=None):
@@ -500,3 +510,416 @@ def get_teams(league, raw_path=None, processed_path=None):
     )
 
     return result
+
+
+def build_team_result(
+    league,
+    team_slug,
+    team_id,
+    team_name,
+    processed_path,
+    games,
+):
+    start_time = time.perf_counter()
+
+    processed = get_processed_data(processed_path)
+
+    processed = processed.copy()
+
+    processed["game_id"] = processed["game_id"].astype(str).str.replace(
+        r"\.0$",
+        "",
+        regex=True
+    )
+
+    processed = processed.drop_duplicates(
+        subset=["game_id"],
+        keep="last",
+    ).copy()
+
+    processed["home_last_game_id"] = (
+        processed["home_last_game_id"]
+        .astype(str)
+        .str.replace(r"\.0$", "", regex=True)
+    )
+
+    processed["away_last_game_id"] = (
+        processed["away_last_game_id"]
+        .astype(str)
+        .str.replace(r"\.0$", "", regex=True)
+    )
+
+    processed["date"] = pd.to_datetime(
+        processed["date"],
+        utc=True
+    )
+
+    # ---------------------------------
+    # RESOLVE TEAM FULL NAME
+    # ---------------------------------
+
+    team_full_name = team_name
+
+    if team_id:
+        team_games = processed[
+            (processed["home_id"].astype(str) == str(team_id)) |
+            (processed["away_id"].astype(str) == str(team_id))
+        ].copy()
+
+    else:
+        # Match against short names and full names
+        home_matches = (
+            processed["home_name"].fillna("").map(slugify) == team_slug
+        ) | (
+            processed["home_full_name"].fillna("").map(slugify) == team_slug
+        )
+
+        away_matches = (
+            processed["away_name"].fillna("").map(slugify) == team_slug
+        ) | (
+            processed["away_full_name"].fillna("").map(slugify) == team_slug
+        )
+
+        matches = processed[home_matches | away_matches]
+
+        if not matches.empty:
+            first_match = matches.iloc[0]
+
+            if home_matches.loc[first_match.name]:
+                team_full_name = first_match["home_full_name"]
+            else:
+                team_full_name = first_match["away_full_name"]
+
+        # Filter using the resolved full name
+        team_games = processed[
+            (processed["home_full_name"] == team_full_name) |
+            (processed["away_full_name"] == team_full_name)
+        ].copy()
+
+    # Only completed games
+    team_games = team_games[
+        team_games["actual_slop"].notna()
+    ].copy()
+
+    team_games = team_games.drop_duplicates(
+        subset=["game_id"],
+        keep="last",
+    )
+
+    season = None
+    team_badness = None
+    wins = 0
+    losses = 0
+    point_diff = 0
+
+    if team_games.empty:
+        print(f"No completed games found for team ID {team_id}")
+    else:
+        latest_game = (
+            team_games
+            .sort_values("date", ascending=False)
+            .iloc[0]
+        )
+
+        season = latest_game["season"]
+
+        # Determine whether team was home or away
+        if team_id:
+            is_home = (
+                str(latest_game["home_id"]) == str(team_id)
+            )
+        else:
+            is_home = (
+                latest_game["home_full_name"] == team_full_name
+            )
+
+        # Get team's badness
+        if is_home:
+            team_badness = latest_game["home_badness"]
+            team_score = latest_game["home_score"]
+            opponent_score = latest_game["away_score"]
+            team_full_name = latest_game["home_full_name"]
+        else:
+            team_badness = latest_game["away_badness"]
+            team_score = latest_game["away_score"]
+            opponent_score = latest_game["home_score"]
+            team_full_name = latest_game["away_full_name"]
+
+        # ---------------------------------
+        # CALCULATE CURRENT SEASON RECORD
+        # ---------------------------------
+
+        # Only count completed regular season games
+        season_games = team_games[
+            team_games["season"] == season
+        ].copy()
+
+        if "season_type" in season_games.columns:
+            season_games = season_games[
+                season_games["season_type"] == 2
+            ].copy()
+        elif "is_postseason" in season_games.columns:
+            season_games = season_games[
+                season_games["is_postseason"] == 0
+            ].copy()
+
+        # Determine which side the team played on
+        if team_id:
+            home_mask = (
+                season_games["home_id"].astype(str) == str(team_id)
+            )
+            away_mask = (
+                season_games["away_id"].astype(str) == str(team_id)
+            )
+        else:
+            home_mask = (
+                season_games["home_full_name"] == team_full_name
+            )
+            away_mask = (
+                season_games["away_full_name"] == team_full_name
+            )
+
+        # Get the team's score and opponent's score for every game
+        season_games["team_score"] = np.where(
+            home_mask,
+            season_games["home_score"],
+            season_games["away_score"],
+        )
+
+        season_games["opponent_score"] = np.where(
+            home_mask,
+            season_games["away_score"],
+            season_games["home_score"],
+        )
+
+        # Ensure scores are numeric
+        season_games["team_score"] = pd.to_numeric(
+            season_games["team_score"],
+            errors="coerce",
+        )
+
+        season_games["opponent_score"] = pd.to_numeric(
+            season_games["opponent_score"],
+            errors="coerce",
+        )
+
+        # Exclude games with missing scores
+        season_games = season_games.dropna(
+            subset=["team_score", "opponent_score"]
+        )
+
+        # Calculate record
+        wins = int(
+            (season_games["team_score"] > season_games["opponent_score"]).sum()
+        )
+
+        losses = int(
+            (season_games["team_score"] < season_games["opponent_score"]).sum()
+        )
+
+        point_diff = int(
+            (
+                season_games["team_score"] -
+                season_games["opponent_score"]
+            ).sum()
+        )
+
+        print(
+            f"TEAM RECORD DEBUG {league} / {team_full_name}: "
+            f"Season={season}, Games={len(season_games)}, "
+            f"Record={wins}-{losses}, Point Diff={point_diff}",
+            flush=True,
+        )
+
+    # ---------------------------------
+    # RECENT & UPCOMING GAMES
+    # ---------------------------------
+
+    now = pd.Timestamp.now(tz="UTC")
+
+    # ---------------------------------
+    # PREVIOUS GAMES FROM CSV
+    # ---------------------------------
+
+    previous_games = []
+
+    if not team_games.empty:
+
+        recent_games = (
+            team_games
+            .sort_values("date", ascending=False)
+            .head(15)
+        )
+
+        for _, current_game in recent_games.iterrows():
+
+            previous_games.append({
+                "game_id": int(float(current_game["game_id"])),
+                "date": pd.to_datetime(
+                    current_game["date"],
+                    utc=True
+                ).isoformat(),
+                "home_name": current_game["home_name"],
+                "away_name": current_game["away_name"],
+                "home_full_name": current_game["home_full_name"],
+                "away_full_name": current_game["away_full_name"],
+                "venue_full_name": current_game["venue_full_name"],
+                "status": (
+                    current_game.get("status")
+                    if pd.notna(current_game.get("status"))
+                    else None
+                ),
+                "game_phase": (
+                    current_game.get("game_phase")
+                    if pd.notna(current_game.get("game_phase"))
+                    else None
+                ),
+                "phase_detail": (
+                    current_game.get("phase_detail")
+                    if pd.notna(current_game.get("phase_detail"))
+                    else None
+                ),
+                "home_score": (
+                    int(current_game["home_score"])
+                    if pd.notna(current_game["home_score"])
+                    else None
+                ),
+                "away_score": (
+                    int(current_game["away_score"])
+                    if pd.notna(current_game["away_score"])
+                    else None
+                ),
+                "season_type": (
+                    int(current_game["season_type"])
+                    if "season_type" in current_game.index
+                    and pd.notna(current_game["season_type"])
+                    else None
+                ),
+                "is_postseason": (
+                    int(current_game["is_postseason"])
+                    if pd.notna(current_game["is_postseason"])
+                    else 0
+                ),
+                "slop_percentile": (
+                    float(current_game["slop_percentile"])
+                    if pd.notna(current_game["slop_percentile"])
+                    else None
+                ),
+                "watchability_percentile": (
+                    float(current_game["watchability_percentile"])
+                    if pd.notna(current_game["watchability_percentile"])
+                    else None
+                ),
+            })
+
+    # ---------------------------------
+    # LIVE & UPCOMING GAMES
+    # ---------------------------------
+
+    games = games.copy()
+
+    upcoming_games = []
+
+    if not games.empty:
+
+        games["date"] = pd.to_datetime(
+            games["date"],
+            utc=True
+        )
+
+        # Filter to this team
+        if team_id:
+            games = games[
+                (games["home_id"].astype(str) == str(team_id)) |
+                (games["away_id"].astype(str) == str(team_id))
+            ].copy()
+        else:
+            games = games[
+                (games["home_full_name"] == team_full_name) |
+                (games["away_full_name"] == team_full_name)
+            ].copy()
+
+        # Live + upcoming games
+        games = games[
+            (games["date"] > now) |
+            (
+                (games["date"] <= now) &
+                (games["actual_slop"].isna())
+            )
+        ].copy()
+
+        games = games.sort_values(
+            "date",
+            ascending=True
+        )
+
+        games["date"] = games["date"].dt.strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+
+        games = games.astype(object).where(
+            pd.notna(games),
+            None
+        )
+
+        upcoming_games = [
+            {
+                key: json_safe(value)
+                for key, value in game.items()
+            }
+            for game in games.to_dict(orient="records")
+        ]
+
+    else:
+        upcoming_games = []
+
+    elapsed = time.perf_counter() - start_time
+
+    # ---------------------------------
+    # RETURN
+    # ---------------------------------
+
+    result = {
+        "team": {
+            "name": team_name,
+            "full_name": team_full_name,
+        },
+        "team_badness": (
+            float(team_badness)
+            if pd.notna(team_badness)
+            else None
+        ),
+        "record": {
+            "wins": int(wins),
+            "losses": int(losses),
+        },
+        "league": league,
+        "season": str(season) if season is not None else None,
+        "win_pct": (
+            wins / (wins + losses)
+            if wins + losses > 0
+            else 0
+        ),
+        "point_diff": int(point_diff),
+        "games_played": wins + losses,
+        "recent_games": previous_games,
+        "upcoming_games": upcoming_games,
+    }
+
+    return result
+
+
+async def acquire_team_refresh_slot(generation):
+    while not is_team_refresh_cancelled(generation):
+        try:
+            await asyncio.wait_for(
+                TEAM_REFRESH_SEMAPHORE.acquire(),
+                timeout=0.1,
+            )
+            return True
+
+        except asyncio.TimeoutError:
+            continue
+
+    return False
+

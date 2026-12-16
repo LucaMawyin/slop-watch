@@ -5,6 +5,8 @@ import time
 import warnings
 import re
 import requests
+import asyncio
+from starlette.concurrency import run_in_threadpool
 
 from config.sports import (
     SPORT_CONFIG,
@@ -13,12 +15,46 @@ from config.sports import (
     PHASE_CONFIG,
     GAME_PHASES,
     DATA_RANGE_YEARS,
+    PREDICTION_FEATURES,
     encode_game_status,
     encode_game_phase,
 )
-from services.data_cache import get_processed_data
+from services.predict import (
+    PREDICTION_GATE,
+    ACTIVE_TEAM_PREDICTIONS,
+    get_league_prediction_lock,
+    run_prediction
+)
+from services.live_persistence import(
+    persist_completed_games_batch,
+    normalize_game_id,
+)
+from services.dataset import (
+    begin_dataset_write,
+    end_dataset_write,
+    get_dataset_paths
+)
+from services.data_cache import (
+    get_processed_data,
+)
+from services.cache import (
+    get_cached_many,
+    get_model_version,
+    make_cache_key,
+    cache_result
+)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
+
+
+# ---------------------------------
+# COMPLETED GAME BATCHING
+# ---------------------------------
+
+COMPLETED_GAME_BATCH_DELAY = 0.35
+
+completed_game_batches = {}
+completed_game_batch_lock = asyncio.Lock()
 
 
 def _add_date_columns(df):
@@ -614,7 +650,6 @@ def get_game_phase(row, league):
     return encode_game_phase(phase), phase_detail
 
 
-
 def _ordinal(number):
     if 10 <= number % 100 <= 20:
         suffix = "TH"
@@ -626,7 +661,6 @@ def _ordinal(number):
         }.get(number % 10, "TH")
 
     return suffix
-
 
 
 def add_season_type(df, config):
@@ -680,7 +714,6 @@ def add_season_type(df, config):
     ).astype(int)
 
     return df
-
 
 
 def get_games(
@@ -1326,3 +1359,640 @@ def get_games(
         result = pd.DataFrame()
 
     return result
+
+
+async def acquire_games_priority():
+    global GAMES_WAITING, GAMES_RUNNING
+
+    async with PREDICTION_GATE:
+        GAMES_WAITING += 1
+
+        print(
+            f"[PRIORITY] GAMES WAITING: {GAMES_WAITING} | "
+            f"Teams active: {ACTIVE_TEAM_PREDICTIONS}",
+            flush=True,
+        )
+
+        try:
+            await PREDICTION_GATE.wait_for(
+                lambda: (
+                    not GAMES_RUNNING
+                    and ACTIVE_TEAM_PREDICTIONS == 0
+                )
+            )
+
+            GAMES_RUNNING = True
+
+            print(
+                "[PRIORITY] GAMES ACQUIRED GATE",
+                flush=True,
+            )
+
+        finally:
+            GAMES_WAITING -= 1
+
+
+async def release_games_priority():
+
+    global GAMES_RUNNING
+
+    async with PREDICTION_GATE:
+        GAMES_RUNNING = False
+        PREDICTION_GATE.notify_all()
+
+
+async def flush_completed_game_batch(key, batch):
+    await asyncio.sleep(COMPLETED_GAME_BATCH_DELAY)
+
+    async with completed_game_batch_lock:
+        if completed_game_batches.get(key) is not batch:
+            return
+
+        completed_game_batches.pop(key, None)
+
+    slot, league = key
+
+    try:
+        # Acquire writer lock once for entire batch
+        await run_in_threadpool(begin_dataset_write, slot)
+
+        try:
+            results = await run_in_threadpool(
+                persist_completed_games_batch,
+                league=league,
+                games=list(batch["games"].values()),
+                slot=slot,
+            )
+        finally:
+            await run_in_threadpool(end_dataset_write, slot)
+
+        # Validate entire result before resolving any requests
+        missing = set(batch["games"]) - set(results)
+
+        if missing:
+            raise RuntimeError(
+                f"Batch returned no results for games: {sorted(missing)}"
+            )
+
+        # Return each games own result to its waiting request
+        for game_id, waiters in batch["waiters"].items():
+            for future in waiters:
+                if not future.done():
+                    future.set_result(results[game_id])
+
+        print(
+            f"[BATCH PERSIST] {league.upper()} | "
+            f"{len(batch['games'])} games persisted in one rebuild",
+            flush=True,
+        )
+
+    except Exception as exc:
+        print(
+            f"[BATCH PERSIST ERROR] {league.upper()}: {exc}",
+            flush=True,
+        )
+
+        for waiters in batch["waiters"].values():
+            for future in waiters:
+                if not future.done():
+                    future.set_exception(exc)
+
+
+async def enqueue_completed_game(league, slot, game):
+    game_id = normalize_game_id(game["game_id"])
+    key = (slot, league)
+
+    future = asyncio.get_running_loop().create_future()
+
+    async with completed_game_batch_lock:
+        batch = completed_game_batches.get(key)
+
+        if batch is None:
+            batch = {
+                "games": {},
+                "waiters": {},
+            }
+
+            completed_game_batches[key] = batch
+
+            batch["task"] = asyncio.create_task(
+                flush_completed_game_batch(key, batch)
+            )
+
+        # Only persist each game once in this batch
+        if game_id not in batch["games"]:
+            batch["games"][game_id] = {
+                **game,
+                "game_id": game_id,
+            }
+
+        # Multiple requests for same game receive same result
+        batch["waiters"].setdefault(game_id, []).append(future)
+
+    return await future
+
+
+def validate_games_against_processed(all_games, slot="primary"):
+
+    print(
+        f"[VALIDATION] STARTING | Slot: {slot} | "
+        f"Games received: {len(all_games)}",
+        flush=True,
+    )
+
+    errors = []
+    total_checked = 0
+    total_missing = 0
+    total_date_mismatches = 0
+    total_team_mismatches = 0
+
+    for league in SPORT_CONFIG:
+
+        all_league_games = [
+            game for game in all_games
+            if game.get("league") == league
+        ]
+
+        league_games = [
+            game for game in all_league_games
+            if game.get("actual_slop") is not None
+        ]
+
+        skipped = len(all_league_games) - len(league_games)
+
+        print(
+            f"[VALIDATION] {league.upper()} | "
+            f"Total games: {len(all_league_games)} | "
+            f"Completed: {len(league_games)} | "
+            f"Skipped (not completed): {skipped}",
+            flush=True,
+        )
+
+        if not league_games:
+            continue
+
+        try:
+            _, processed_path = get_dataset_paths(league, slot)
+
+            print(
+                f"[VALIDATION] {league.upper()} | "
+                f"Loading: {processed_path}",
+                flush=True,
+            )
+
+            processed = get_processed_data(
+                processed_path,
+                dtype={"game_id": str},
+            ).copy()
+
+            processed["game_id"] = (
+                processed["game_id"]
+                .str.replace(r"\.0$", "", regex=True)
+            )
+
+            processed["date"] = pd.to_datetime(
+                processed["date"],
+                utc=True,
+                errors="coerce",
+            )
+
+            processed = processed.drop_duplicates(
+                subset=["game_id"],
+                keep="last",
+            )
+
+            processed_lookup = processed.set_index("game_id")
+
+            missing = 0
+            date_mismatches = 0
+            team_mismatches = 0
+            checked = 0
+
+            for game in league_games:
+
+                game_id = str(game.get("game_id"))
+                game_id = re.sub(r"\.0$", "", game_id)
+
+                if game_id not in processed_lookup.index:
+
+                    missing += 1
+                    errors.append(
+                        f"{league.upper()} | Game {game_id} "
+                        f"missing from processed CSV"
+                    )
+
+                    continue
+
+                csv_game = processed_lookup.loc[game_id]
+
+                checked += 1
+                total_checked += 1
+
+                # Compare dates
+                prediction_date = pd.to_datetime(
+                    game.get("date"),
+                    utc=True,
+                    errors="coerce",
+                )
+
+                csv_date = csv_game["date"]
+
+                if (
+                    pd.isna(prediction_date)
+                    or pd.isna(csv_date)
+                    or prediction_date != csv_date
+                ):
+                    date_mismatches += 1
+
+                    delta = (
+                        prediction_date - csv_date
+                        if pd.notna(prediction_date) and pd.notna(csv_date)
+                        else None
+                    )
+
+                    errors.append(
+                        f"{league.upper()} | Game {game_id} "
+                        f"DATE MISMATCH | "
+                        f"Prediction: {prediction_date.isoformat() if pd.notna(prediction_date) else 'NaT'} | "
+                        f"CSV: {csv_date.isoformat() if pd.notna(csv_date) else 'NaT'} | "
+                        f"Difference: {delta}"
+                    )
+
+                # Compare team names
+                for side in ("home", "away"):
+
+                    predicted_team = game.get(f"{side}_name")
+                    csv_team = csv_game.get(f"{side}_name")
+
+                    predicted_normalized = (
+                        str(predicted_team).strip().casefold()
+                        if predicted_team is not None else None
+                    )
+
+                    csv_normalized = (
+                        str(csv_team).strip().casefold()
+                        if csv_team is not None else None
+                    )
+
+                    if predicted_normalized != csv_normalized:
+
+                        team_mismatches += 1
+
+                        errors.append(
+                            f"{league.upper()} | Game {game_id} "
+                            f"{side.upper()} TEAM MISMATCH | "
+                            f"Prediction: {predicted_team} | "
+                            f"CSV: {csv_team}"
+                        )
+
+            total_missing += missing
+            total_date_mismatches += date_mismatches
+            total_team_mismatches += team_mismatches
+
+            print(
+                f"[VALIDATION] {league.upper()} COMPLETE | "
+                f"Received: {len(league_games)} | "
+                f"Matched IDs: {checked} | "
+                f"Missing: {missing} | "
+                f"Date mismatches: {date_mismatches} | "
+                f"Team mismatches: {team_mismatches}",
+                flush=True,
+            )
+
+        except Exception as e:
+
+            errors.append(
+                f"{league.upper()} | Validation exception: {repr(e)}"
+            )
+
+            print(
+                f"[VALIDATION] ERROR loading {league.upper()}: {repr(e)}",
+                flush=True,
+            )
+
+    print(
+        f"[VALIDATION] SUMMARY | "
+        f"Checked: {total_checked} | "
+        f"Missing: {total_missing} | "
+        f"Date mismatches: {total_date_mismatches} | "
+        f"Team mismatches: {total_team_mismatches} | "
+        f"Errors: {len(errors)}",
+        flush=True,
+    )
+
+    if errors:
+
+        print(
+            f"[VALIDATION] FAILED: {len(errors)} discrepancies",
+            flush=True,
+        )
+
+        for error in errors:
+            print(
+                f"[VALIDATION ERROR] {error}",
+                flush=True,
+            )
+
+        return False
+
+    print(
+        "[VALIDATION] PASSED: All predicted games match processed CSV",
+        flush=True,
+    )
+
+    return True
+
+
+def is_final_game_status(status):
+
+    if status is None:
+        return False
+
+    final_status = encode_game_status("FINAL")
+
+    numeric_status = pd.to_numeric(
+        status,
+        errors="coerce",
+    )
+
+    if pd.notna(numeric_status):
+        return int(numeric_status) == final_status
+
+    normalized = str(status).strip().upper()
+
+    return (
+        normalized in {
+            "FINAL",
+            "FULL_TIME",
+            "FULL TIME",
+            "FULL-TIME",
+            "FINISHED",
+            "COMPLETED",
+            "STATUS_FINAL",
+            "STATUS_FINAL_PEN",
+            "STATUS_FULL_TIME",
+            "STATUS_AFTER_EXTRA_TIME",
+            "STATUS_AFTER_PENALTIES",
+        }
+        or normalized.startswith("STATUS_FINAL")
+    )
+
+
+
+async def process_league_games(
+    current_league,
+    dates,
+    cache_lookup,
+    request,
+    version,
+    local_tz,
+    timezone,
+):
+    cached_by_date = {}
+    missing_dates = []
+
+    slot = request.state.dataset_slot
+
+    # Identify initial cache hits and misses
+    for current_date in dates:
+        cached_date = cache_lookup[(current_league, current_date)]
+
+        if cached_date is not None:
+            cached_by_date[current_date] = cached_date
+        else:
+            missing_dates.append(current_date)
+
+    if missing_dates:
+        model_version = await run_in_threadpool(
+            get_model_version,
+            version,
+            current_league,
+        )
+
+        # Same league, dataset, model, version and timezone
+        # means requests must share same prediction lock
+        lock_key = (
+            str(version),
+            slot,
+            str(model_version),
+            current_league,
+            timezone,
+        )
+
+        prediction_lock = await get_league_prediction_lock(
+            lock_key
+        )
+
+        async with prediction_lock:
+
+            # Another request may have populated Redis while
+            # this request was waiting for the lock
+            missing_cache_keys = [
+                make_cache_key(
+                    "games",
+                    version,
+                    {
+                        "league": current_league,
+                        "date": current_date,
+                        "timezone": timezone,
+                    },
+                )
+                for current_date in missing_dates
+            ]
+
+            refreshed_results = await run_in_threadpool(
+                get_cached_many,
+                missing_cache_keys,
+            )
+
+            still_missing = []
+
+            for current_date, cached_result in zip(
+                missing_dates,
+                refreshed_results,
+            ):
+                if cached_result is not None:
+                    cached_by_date[current_date] = cached_result
+                else:
+                    still_missing.append(current_date)
+
+            print(
+                f"{current_league}: "
+                f"{len(cached_by_date)} cached dates, "
+                f"{len(still_missing)} missing dates "
+                f"(after lock check)"
+                f"\n\n{'-' * 65}\n",
+                flush=True,
+            )
+
+            print(
+                f"[GAMES PREDICTION CHECK] "
+                f"League: {current_league} | "
+                f"Requested dates: {len(dates)} | "
+                f"Initially missing: {len(missing_dates)} | "
+                f"Still missing: {len(still_missing)}",
+                flush=True,
+            )
+
+            print(
+                f"[GAMES PREDICTION DATES] "
+                f"League: {current_league} | "
+                f"Dates: {still_missing}",
+                flush=True,
+            )
+
+            # Group remaining consecutive missing dates
+            missing_groups = []
+
+            for current_date in still_missing:
+                if not missing_groups:
+                    missing_groups.append([current_date])
+                    continue
+
+                previous_date = pd.Timestamp(
+                    missing_groups[-1][-1]
+                )
+
+                current_timestamp = pd.Timestamp(current_date)
+
+                if (
+                    current_timestamp - previous_date
+                ).days == 1:
+                    missing_groups[-1].append(current_date)
+                else:
+                    missing_groups.append([current_date])
+
+
+            # Only block team predictions if games actually need predictions
+            if missing_groups:
+                await acquire_games_priority()
+
+                try:
+                    # Predict only dates that are still missing
+                    for date_group in missing_groups:
+
+                        group_start = pd.Timestamp(date_group[0])
+                        group_end = pd.Timestamp(date_group[-1])
+
+                        prediction_start = (
+                            group_start - pd.Timedelta(days=1)
+                        )
+
+                        days_ahead = (
+                            (group_end - prediction_start).days + 2
+                        )
+
+                        _, processed_path = get_dataset_paths(
+                            current_league,
+                            slot,
+                        )
+
+                        predictions = await run_prediction(
+                            priority=0,
+                            start_date=prediction_start,
+                            days_ahead=days_ahead,
+                            league=current_league,
+                            model_version=model_version,
+                            processed_path=processed_path,
+                        )
+
+                        if predictions.empty:
+                            predictions = pd.DataFrame(
+                                columns=PREDICTION_FEATURES
+                            )
+                        else:
+                            predictions["game_id"] = (
+                                predictions["game_id"].astype(str)
+                            )
+
+                            predictions["date"] = pd.to_datetime(
+                                predictions["date"],
+                                utc=True,
+                                errors="coerce",
+                            )
+
+                        for column in PREDICTION_FEATURES:
+                            if column not in predictions.columns:
+                                predictions[column] = None
+
+                        predictions["status"] = (
+                            predictions["status"].fillna(
+                                encode_game_status("UNKNOWN")
+                            )
+                        )
+
+                        predictions["game_phase"] = (
+                            predictions["game_phase"].fillna(
+                                encode_game_phase("UNKNOWN")
+                            )
+                        )
+
+                        local_dates = None
+
+                        if not predictions.empty:
+                            local_dates = (
+                                predictions["date"]
+                                .dt.tz_convert(local_tz)
+                                .dt.strftime("%Y-%m-%d")
+                            )
+
+                        # Cache each date separately
+                        for current_date in date_group:
+
+                            if predictions.empty:
+                                date_games = pd.DataFrame(
+                                    columns=PREDICTION_FEATURES
+                                )
+                            else:
+                                date_games = predictions[
+                                    local_dates == current_date
+                                ].copy()
+
+                            date_games = date_games[
+                                PREDICTION_FEATURES
+                            ].copy()
+
+                            date_games["league"] = current_league
+
+                            date_games = date_games.astype(
+                                object
+                            ).where(
+                                pd.notna(date_games),
+                                None,
+                            )
+
+                            date_result = date_games.to_dict(
+                                orient="records"
+                            )
+
+                            date_cache_key = make_cache_key(
+                                "games",
+                                version,
+                                {
+                                    "league": current_league,
+                                    "date": current_date,
+                                    "timezone": timezone,
+                                },
+                            )
+
+                            cache_result(
+                                request,
+                                date_cache_key,
+                                date_result,
+                            )
+
+                            cached_by_date[current_date] = date_result
+
+                finally:
+                    await release_games_priority()
+
+
+    # Return games in requested date order
+    league_games = []
+
+    for current_date in dates:
+        league_games.extend(
+            cached_by_date.get(current_date, [])
+        )
+
+    return league_games
