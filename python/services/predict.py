@@ -14,7 +14,10 @@ from config.sports import SPORT_CONFIG
 from services.games import get_games
 from services.data_cache import get_processed_data
 from services.refresh import is_team_refresh_cancelled
-
+from services.prediction_scheduler import (
+    acquire_team_prediction,
+    release_team_prediction,
+)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
@@ -25,10 +28,6 @@ warnings.filterwarnings("ignore", category=DtypeWarning)
 
 PREDICTION_QUEUE = queue.PriorityQueue()
 PREDICTION_SEQUENCE = itertools.count()
-PREDICTION_GATE = asyncio.Condition()
-ACTIVE_TEAM_PREDICTIONS = 0
-GAMES_WAITING = 0
-GAMES_RUNNING = False
 
 # ---------------------------------
 # PREDICTION PRIORITY GATE
@@ -475,52 +474,6 @@ def run_prediction_sync(priority, **kwargs):
     )
 
     return future.result()
-
-
-async def acquire_team_prediction(generation):
-    global ACTIVE_TEAM_PREDICTIONS
-
-    while not is_team_refresh_cancelled(generation):
-
-        async with PREDICTION_GATE:
-            try:
-                await asyncio.wait_for(
-                    PREDICTION_GATE.wait_for(
-                        lambda: (
-                            GAMES_WAITING == 0
-                            and not GAMES_RUNNING
-                        )
-                    ),
-                    timeout=0.1,
-                )
-
-            except asyncio.TimeoutError:
-                continue
-
-            if is_team_refresh_cancelled(generation):
-                raise InterruptedError("Team refresh cancelled")
-
-            ACTIVE_TEAM_PREDICTIONS += 1
-
-            print(
-                f"[PRIORITY] TEAM ACQUIRED GATE | "
-                f"Active teams: {ACTIVE_TEAM_PREDICTIONS}",
-                flush=True,
-            )
-
-            return
-
-    raise InterruptedError("Team refresh cancelled")
-
-
-async def release_team_prediction():
-
-    global ACTIVE_TEAM_PREDICTIONS
-
-    async with PREDICTION_GATE:
-        ACTIVE_TEAM_PREDICTIONS -= 1
-        PREDICTION_GATE.notify_all()
-
 
 
 

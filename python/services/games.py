@@ -20,10 +20,12 @@ from config.sports import (
     encode_game_phase,
 )
 from services.predict import (
-    PREDICTION_GATE,
-    ACTIVE_TEAM_PREDICTIONS,
     get_league_prediction_lock,
-    run_prediction
+    run_prediction,
+)
+from services.prediction_scheduler import (
+    acquire_games_priority,
+    release_games_priority,
 )
 from services.live_persistence import(
     persist_completed_games_batch,
@@ -1359,46 +1361,6 @@ def get_games(
         result = pd.DataFrame()
 
     return result
-
-
-async def acquire_games_priority():
-    global GAMES_WAITING, GAMES_RUNNING
-
-    async with PREDICTION_GATE:
-        GAMES_WAITING += 1
-
-        print(
-            f"[PRIORITY] GAMES WAITING: {GAMES_WAITING} | "
-            f"Teams active: {ACTIVE_TEAM_PREDICTIONS}",
-            flush=True,
-        )
-
-        try:
-            await PREDICTION_GATE.wait_for(
-                lambda: (
-                    not GAMES_RUNNING
-                    and ACTIVE_TEAM_PREDICTIONS == 0
-                )
-            )
-
-            GAMES_RUNNING = True
-
-            print(
-                "[PRIORITY] GAMES ACQUIRED GATE",
-                flush=True,
-            )
-
-        finally:
-            GAMES_WAITING -= 1
-
-
-async def release_games_priority():
-
-    global GAMES_RUNNING
-
-    async with PREDICTION_GATE:
-        GAMES_RUNNING = False
-        PREDICTION_GATE.notify_all()
 
 
 async def flush_completed_game_batch(key, batch):
