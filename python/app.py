@@ -16,30 +16,37 @@ from services.predict import (
 # API ROUTE IMPORTS
 # ---------------------------------
 
-from routes.middleware import dataset_reader_middleware
+from routes.middleware import (
+    dataset_reader_middleware as handle_dataset_reader
+)
 from routes.update import (
-    update_data_route,
-    update_model_route
+    update_data_route as handle_update_data,
+    update_model_route as handle_update_model,
 )
+
 from routes.games import (
-    games,
-    game,
-    game_score
+    games as handle_games,
+    game as handle_game,
+    game_score as handle_game_score,
 )
+
 from routes.recover import (
-    recover_completed_games,
-    recover_application
+    recover_completed_games as handle_recover_completed_games,
+    recover_application as handle_recover_application,
 )
+
 from routes.rewarm import (
-    rewarm_cache_route
+    rewarm_cache_route as handle_rewarm_cache,
 )
+
 from routes.version import (
-    version
+    version as handle_version,
 )
+
 from routes.teams import (
-    team,
-    teams,
-    cancel_team_refresh
+    team as handle_team,
+    teams as handle_teams,
+    cancel_team_refresh as handle_cancel_team_refresh,
 )
 
 # ---------------------------------
@@ -83,7 +90,10 @@ app.add_middleware(
 
 @app.middleware("http")
 async def dataset_reader_middleware(request: Request, call_next):
-    dataset_reader_middleware(request=request, call_next=call_next)
+    return await handle_dataset_reader(
+        request=request,
+        call_next=call_next,
+    )
 
 
 # ---------------------------------
@@ -92,20 +102,25 @@ async def dataset_reader_middleware(request: Request, call_next):
 
 @router.post("/api/recover/completed-games")
 async def recover_completed_games(request: Request):
-    recover_completed_games(request=request)
+    return await handle_recover_completed_games(request=request)
+
 
 @router.post("/api/recover")
 async def recover_application(request: Request, slot: str):
-    recover_application(request=request, slot=slot)
+    return await handle_recover_application(
+        request=request,
+        slot=slot,
+    )
+
 
 @router.post("/api/rewarm")
 def rewarm_cache_route(request: Request):
-    rewarm_cache_route(request=request)
-    
+    return handle_rewarm_cache(request=request)
+
 
 @router.get("/api/version")
 def version():
-    version()
+    return handle_version()
 
 
 # ---------------------------------
@@ -114,12 +129,13 @@ def version():
 
 @router.post("/api/update/data")
 def update_data_route(request: Request):
-    update_data_route(request=request)
-    
+    return handle_update_data(request=request)
+
+
 @router.post("/api/update/model")
 def update_model_route(request: Request):
-    update_model_route(request=request)
-    
+    return handle_update_model(request=request)
+
 
 # ---------------------------------
 # GAMES ROUTES
@@ -127,15 +143,23 @@ def update_model_route(request: Request):
 
 @router.get("/api/games")
 async def games(request: Request):
-    games(request=request)
+    return await handle_games(request=request)
+
 
 @router.get("/api/game/{game_id}")
 async def game(game_id: str, request: Request):
-    game(game_id=game_id, request=request)
+    return await handle_game(
+        game_id=game_id,
+        request=request,
+    )
+
 
 @router.get("/api/game/{game_id}/score")
 async def game_score(game_id: str, request: Request):
-    game_score(game_id=game_id, request=request)
+    return await handle_game_score(
+        game_id=game_id,
+        request=request,
+    )
 
 
 # ---------------------------------
@@ -144,18 +168,21 @@ async def game_score(game_id: str, request: Request):
 
 @router.get("/api/team/{league}/{team_slug}")
 async def team(league: str, team_slug: str, request: Request):
-    team(league=league, team_slug=team_slug, request=request)
+    return await handle_team(
+        league=league,
+        team_slug=team_slug,
+        request=request,
+    )
 
 
 @router.get("/api/teams")
 def teams(request: Request):
-    teams(request=request)
+    return handle_teams(request=request)
 
 
 @router.post("/api/team-refresh/cancel")
 async def cancel_team_refresh():
-    cancel_team_refresh()
-
+    return await handle_cancel_team_refresh()
 
 # ---------------------------------
 # APP
