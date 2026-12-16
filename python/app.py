@@ -1046,8 +1046,11 @@ def warm_cache(version: int):
         )
 
     # ---------------------------------
-    # WARM TEAM LISTS
+    # WARM TEAM LISTS AND COLLECT ALL TEAMS
     # ---------------------------------
+
+    teams_to_warm = set()
+    teams_cached = 0
 
     for league in SPORT_CONFIG:
         try:
@@ -1068,7 +1071,34 @@ def warm_cache(version: int):
             response.raise_for_status()
 
             teams = response.json()
+
             log(f"SUCCESS {league} teams list: {len(teams)} teams")
+
+            for team in teams:
+                team_name = team.get("name")
+                team_id = team.get("id")
+
+                if not team_name:
+                    continue
+
+                team_cache_key = make_cache_key(
+                    "team",
+                    version,
+                    {
+                        "league": league,
+                        "team_slug": slugify(team_name),
+                        "team_id": str(team_id) if team_id is not None else None,
+                    },
+                )
+
+                if get_cached(team_cache_key) is None:
+                    teams_to_warm.add((
+                        league,
+                        str(team_name),
+                        str(team_id) if team_id is not None else None,
+                    ))
+                else:
+                    teams_cached += 1
 
         except Exception as e:
             success = False
@@ -1081,11 +1111,11 @@ def warm_cache(version: int):
     # COLLECT UNIQUE TEAMS AND GAMES
     # ---------------------------------
 
-    log(f"Starting collection from {len(all_games)} unique games")
+    log(
+        f"Starting game collection from {len(all_games)} unique games"
+    )
 
-    teams_to_warm = set()
     games_to_warm = set()
-    teams_cached = 0
     games_cached = 0
 
     for game in all_games:
@@ -1136,37 +1166,6 @@ def warm_cache(version: int):
                 log(
                     f"Invalid game date for {league} / {game_id}: {e}"
                 )
-
-
-        # Collect home and away teams
-        for side in ("home", "away"):
-
-            team_name = game.get(f"{side}_name")
-            team_id = game.get(f"{side}_id")
-
-            if not team_name:
-                continue
-
-            slug = slugify(team_name)
-
-            team_cache_key = make_cache_key(
-                "team",
-                version,
-                {
-                    "league": league,
-                    "team_slug": slug,
-                    "team_id": str(team_id) if team_id is not None else None,
-                },
-            )
-
-            if get_cached(team_cache_key) is None:
-                teams_to_warm.add((
-                    league,
-                    str(team_name),
-                    str(team_id) if team_id is not None else None,
-                ))
-            else:
-                teams_cached += 1
 
     log(
         f"Collection complete: "
@@ -1392,6 +1391,7 @@ def warm_cache(version: int):
         )
 
     return success
+
 
 @router.get("/api/version")
 def version():
