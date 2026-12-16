@@ -19,10 +19,6 @@ from config.sports import (
     encode_game_status,
     encode_game_phase,
 )
-from services.predict import (
-    get_league_prediction_lock,
-    run_prediction,
-)
 from services.prediction_scheduler import (
     acquire_games_priority,
     release_games_priority,
@@ -1725,6 +1721,12 @@ async def process_league_games(
             missing_dates.append(current_date)
 
     if missing_dates:
+
+        from services.predict import (
+            get_league_prediction_lock,
+            run_prediction,
+        )
+        
         model_version = await run_in_threadpool(
             get_model_version,
             version,
