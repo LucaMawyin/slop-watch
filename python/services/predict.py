@@ -11,6 +11,7 @@ from config.sports import (
     MODEL_FEATURES,
 )
 from services.games import get_games
+from services.data_cache import get_processed_data
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
@@ -20,7 +21,12 @@ def predict(
     league="mlb",
     model_version=None,
     processed_path=None,
+    cancel_check=None,
 ):
+
+    def check_cancelled():
+        if cancel_check and cancel_check():
+            raise InterruptedError("Prediction cancelled")
 
     start_time = time.perf_counter()
 
@@ -48,6 +54,8 @@ def predict(
         processed_path=processed_path,
     )
 
+    check_cancelled()
+
     # Return if no games
     if games.empty:
         return games
@@ -59,7 +67,9 @@ def predict(
     if processed_path is None:
         processed_path = SPORT_CONFIG[league]["processed_output"]
 
-    processed = pd.read_csv(processed_path)
+    processed = get_processed_data(processed_path)
+
+    check_cancelled()
 
     processed["game_id"] = (
         processed["game_id"]
@@ -183,6 +193,8 @@ def predict(
                 f"No model artifact found for "
                 f"{league} version {model_version}"
             )
+        
+        check_cancelled()
 
         model = artifact["model"]
         prediction_distribution = artifact["distribution"]
@@ -230,8 +242,27 @@ def predict(
 
         if len(valid_indices) > 0:
 
-            predictions = model.predict(
-                games.loc[valid_indices, model_features]
+            prediction_batches = []
+
+            batch_size = 8
+
+            for start in range(0, len(valid_indices), batch_size):
+
+                check_cancelled()
+
+                batch_indices = valid_indices[start:start + batch_size]
+
+                batch_predictions = model.predict(
+                    games.loc[batch_indices, model_features]
+                )
+
+                prediction_batches.append(batch_predictions)
+
+            check_cancelled()
+
+            predictions = np.concatenate(
+                prediction_batches,
+                axis=0,
             )
 
             games.loc[
@@ -244,45 +275,39 @@ def predict(
                 "predicted_watchability"
             ] = predictions[:, 1]
 
-            # ---------------------------------
-            # SLOP PERCENTILE
-            # ---------------------------------
+            historical_predicted_slop = np.asarray(
+                prediction_distribution["slop"]
+            )
 
-            historical_predicted_slop = prediction_distribution["slop"]
+            historical_predicted_watchability = np.asarray(
+                prediction_distribution["watchability"]
+            )
 
-            games.loc[
-                valid_indices,
-                "slop_percentile"
-            ] = games.loc[
+            predicted_slop = games.loc[
                 valid_indices,
                 "predicted_slop"
-            ].apply(
-                lambda score: (
-                    (historical_predicted_slop < score).mean()
-                    if len(historical_predicted_slop) > 0
-                    else np.nan
-                )
-            )
+            ].to_numpy()
 
-            # ---------------------------------
-            # WATCHABILITY PERCENTILE
-            # ---------------------------------
-
-            historical_predicted_watchability = prediction_distribution["watchability"]
-
-            games.loc[
-                valid_indices,
-                "watchability_percentile"
-            ] = games.loc[
+            predicted_watchability = games.loc[
                 valid_indices,
                 "predicted_watchability"
-            ].apply(
-                lambda score: (
-                    (historical_predicted_watchability < score).mean()
-                    if len(historical_predicted_watchability) > 0
-                    else np.nan
-                )
-            )
+            ].to_numpy()
+
+            if len(historical_predicted_slop) > 0:
+                games.loc[
+                    valid_indices,
+                    "slop_percentile"
+                ] = (
+                    historical_predicted_slop[None, :] < predicted_slop[:, None]
+                ).mean(axis=1)
+
+            if len(historical_predicted_watchability) > 0:
+                games.loc[
+                    valid_indices,
+                    "watchability_percentile"
+                ] = (
+                    historical_predicted_watchability[None, :] < predicted_watchability[:, None]
+                ).mean(axis=1)
             
     # ---------------------------------
     # SORT BY SLOP

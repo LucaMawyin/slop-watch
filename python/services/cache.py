@@ -3,6 +3,7 @@ import redis
 import json
 import hashlib
 import time
+import threading
 from services.json import json_safe
 from config.cache import REDIS_URL
 
@@ -22,6 +23,10 @@ redis_pool = redis.BlockingConnectionPool.from_url(
 )
 
 cache = redis.Redis(connection_pool=redis_pool)
+
+MODEL_VERSIONS_CACHE = {}
+MODEL_VERSIONS_LOCK = threading.Lock()
+MODEL_VERSIONS_CACHE_MAX = 128
 
 def debug_redis_connection():
     try:
@@ -245,26 +250,45 @@ def set_model_versions(cache_version: int, model_versions: dict):
             pipe.hset(key, mapping=mapping)
             pipe.execute()
 
+        with MODEL_VERSIONS_LOCK:
+            MODEL_VERSIONS_CACHE.pop(cache_version, None)
+
     except redis.RedisError as e:
         raise RuntimeError(
             f"Could not save model versions: {e}"
         ) from e
 
+
 def get_model_versions(cache_version: int):
-    key = f"slop-watch:model-versions:{cache_version}"
+    key = f"{MODEL_VERSIONS_PREFIX}{cache_version}"
 
-    try:
-        versions = cache.hgetall(key)
+    with MODEL_VERSIONS_LOCK:
 
-        if not versions:
-            return None
+        # Return the in-memory mapping if already loaded
+        cached = MODEL_VERSIONS_CACHE.get(cache_version)
 
-        return versions
+        if cached is not None:
+            return cached.copy()
 
-    except redis.RedisError as e:
-        raise RuntimeError(
-            f"Could not retrieve model versions: {e}"
-        ) from e
+        try:
+            versions = cache.hgetall(key)
+
+            if not versions:
+                return None
+
+            # Keep the cache bounded
+            if len(MODEL_VERSIONS_CACHE) >= MODEL_VERSIONS_CACHE_MAX:
+                oldest = next(iter(MODEL_VERSIONS_CACHE))
+                MODEL_VERSIONS_CACHE.pop(oldest)
+
+            MODEL_VERSIONS_CACHE[cache_version] = versions
+
+            return versions.copy()
+
+        except redis.RedisError as e:
+            raise RuntimeError(
+                f"Could not retrieve model versions: {e}"
+            ) from e
 
 
 def get_model_version(cache_version: int, league: str):

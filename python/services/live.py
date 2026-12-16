@@ -10,6 +10,7 @@ from services.games import (
     get_game_phase,
     fetch_schedule,
 )
+from services.data_cache import get_processed_data
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
@@ -120,9 +121,9 @@ def get_live_metrics(
     is_postseason=False,
     playoff_wins=0,
 ):
-    processed = pd.read_csv(
+    processed = get_processed_data(
         SPORT_CONFIG[league]["processed_output"]
-    )
+    ).copy()
 
     processed["date"] = (
         pd.to_datetime(processed["date"])

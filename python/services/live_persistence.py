@@ -10,6 +10,7 @@ import pandas as pd
 from config.sports import SPORT_CONFIG, encode_game_status
 from services.dataset import get_dataset_paths
 from services.process_league import process_league
+from services.data_cache import clear_processed_cache
 
 
 def normalize_game_id(value):
@@ -271,6 +272,8 @@ def persist_completed_game(
 
         os.replace(processed_temp, processed_path)
         processed_replaced = True
+
+        clear_processed_cache(processed_path)
 
         # ---------------------------------
         # RETURN CALCULATED METRICS
@@ -581,6 +584,7 @@ def persist_completed_games_batch(
         os.replace(processed_temp, processed_path)
         processed_replaced = True
 
+        clear_processed_cache(processed_path)
 
         def optional_float(row, column):
             if column not in row.index:

@@ -15,6 +15,7 @@ from config.sports import (
     encode_game_status,
     encode_game_phase,
 )
+from services.data_cache import clear_processed_cache
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
@@ -783,6 +784,8 @@ def update_data(
         raise RuntimeError(
             f"{league.upper()}: processed dataset missing season_type"
         )
+
+    clear_processed_cache(target_processed_path)
 
     # Compare candidate against active
     changes = get_change_report(

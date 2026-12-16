@@ -377,6 +377,7 @@ export default function PreviewPage({ params }: Props) {
                     <Link
                         href={`/${league}`}
                         className="
+                            link
                             mb-1 
                             block
                             w-fit 
@@ -705,6 +706,7 @@ export default function PreviewPage({ params }: Props) {
                                 href={`/${league}/teams/${slugify(game.home_name)}?id=${game.home_id}`}
                                 target="_blank"
                                 className="
+                                    link
                                     font-semibold 
                                     flex
                                     flex-col
@@ -735,6 +737,7 @@ export default function PreviewPage({ params }: Props) {
                                 href={`/${league}/teams/${slugify(game.away_name)}?id=${game.away_id}`}
                                 target="_blank"
                                 className="
+                                    link
                                     font-semibold 
                                     flex
                                     flex-col
@@ -838,7 +841,7 @@ export default function PreviewPage({ params }: Props) {
                             <Link
                                 href={`/${league}/teams/${slugify(game.home_name)}?id=${game.home_id}`}
                                 target="_blank"
-                                className="flex items-center gap-2"
+                                className="flex items-center gap-2 link"
                             >
                                 <TeamLogo
                                     league={game.league}
@@ -987,7 +990,7 @@ export default function PreviewPage({ params }: Props) {
                             <Link
                                 href={`/${league}/teams/${slugify(game.away_name)}?id=${game.away_id}`}
                                 target="_blank"
-                                className="flex items-center gap-2"
+                                className="flex items-center gap-2 link"
                             >
                                 <TeamLogo
                                     league={game.league}

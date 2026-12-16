@@ -4,6 +4,8 @@ from pandas.errors import DtypeWarning
 from config.sports import SPORT_CONFIG
 import warnings
 
+from services.data_cache import get_processed_data
+
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
 
@@ -105,7 +107,7 @@ def get_teams(league, raw_path=None, processed_path=None):
         flush=True,
     )
 
-    processed_df = pd.read_csv(processed_path)
+    processed_df = get_processed_data(processed_path).copy()
 
     required_processed_columns = [
         "game_id",

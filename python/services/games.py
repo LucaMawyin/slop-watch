@@ -4,6 +4,7 @@ from pandas.errors import DtypeWarning
 import time
 import warnings
 import re
+import requests
 
 from config.sports import (
     SPORT_CONFIG,
@@ -15,6 +16,7 @@ from config.sports import (
     encode_game_status,
     encode_game_phase,
 )
+from services.data_cache import get_processed_data
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
@@ -37,6 +39,35 @@ def _add_date_columns(df):
     return df
 
 
+def fetch_schedule_with_retry(
+    schedule_function,
+    max_attempts=3,
+    **kwargs,
+):
+    for attempt in range(1, max_attempts + 1):
+
+        try:
+            return schedule_function(**kwargs)
+
+        except requests.exceptions.RequestException as exc:
+
+            if attempt == max_attempts:
+                raise RuntimeError(
+                    f"Schedule provider failed after "
+                    f"{max_attempts} attempts: {exc}"
+                ) from exc
+
+            delay = 0.5 * (2 ** (attempt - 1))
+
+            print(
+                f"[SCHEDULE RETRY] Attempt {attempt}/{max_attempts} "
+                f"failed: {exc}. Retrying in {delay}s.",
+                flush=True,
+            )
+
+            time.sleep(delay)
+
+
 def fetch_daily_schedule(config, start, end):
     """Fetch standard ESPN schedules one day at a time."""
 
@@ -47,8 +78,11 @@ def fetch_daily_schedule(config, start, end):
 
     while current_date <= end:
 
-        df = schedule_function(
-            dates=current_date.strftime("%Y%m%d"),
+        date_string = current_date.strftime("%Y%m%d")
+
+        df = fetch_schedule_with_retry(
+            schedule_function,
+            dates=date_string,
             return_as_pandas=True,
             limit=50,
         )
@@ -693,7 +727,7 @@ def get_games(
     if processed_path is None:
         processed_path = SPORT_CONFIG[league]["processed_output"]
 
-    processed = pd.read_csv(processed_path)
+    processed = get_processed_data(processed_path)
 
     required_columns = [
         "game_id",

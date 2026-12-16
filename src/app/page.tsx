@@ -98,9 +98,6 @@ export default function Home() {
                 setGames(data);
                 setError(null);
 
-                // Keep your existing initial live-score fetching code here,
-                // unchanged.
-
             } catch (err) {
                 if (err instanceof Error && err.name === "AbortError") {
                     return;

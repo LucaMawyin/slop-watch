@@ -16,8 +16,12 @@ import time
 import requests
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, Future
+import threading
+from threading import Thread
 import traceback
+import queue
+import itertools
 
 
 from config.sports import (
@@ -68,10 +72,286 @@ from services.update_metadata import (
     update_metadata,
     current_timestamp,
 )
+from services.data_cache import get_processed_data
 
 LIVE_SCORE_CACHE_SECONDS = 30
+TEAM_REFRESH_START_DELAY = 1.5
 LIVE_SCORE_SEMAPHORE = asyncio.Semaphore(4)
 PREDICTION_SEMAPHORE = asyncio.Semaphore(4)
+TEAM_REFRESH_SEMAPHORE = asyncio.Semaphore(3)
+
+PREDICTION_WORKERS = 3
+WARM_CACHE_WORKERS = 1
+APP_WORKERS = 1
+
+# ---------------------------------
+# PRIORITY PREDICTION SCHEDULER
+# ---------------------------------
+
+PREDICTION_QUEUE = queue.PriorityQueue()
+PREDICTION_SEQUENCE = itertools.count()
+
+# ---------------------------------
+# TEAM REFRESH CANCELLATION
+# ---------------------------------
+
+TEAM_REFRESH_GENERATION = 0
+TEAM_REFRESH_GENERATION_LOCK = threading.Lock()
+
+
+def get_team_refresh_generation():
+    with TEAM_REFRESH_GENERATION_LOCK:
+        return TEAM_REFRESH_GENERATION
+
+
+def cancel_team_refresh_generation():
+    global TEAM_REFRESH_GENERATION
+
+    with TEAM_REFRESH_GENERATION_LOCK:
+        TEAM_REFRESH_GENERATION += 1
+        return TEAM_REFRESH_GENERATION
+
+
+def is_team_refresh_cancelled(generation):
+    with TEAM_REFRESH_GENERATION_LOCK:
+        return generation != TEAM_REFRESH_GENERATION
+
+
+def prediction_worker():
+    while True:
+        priority, sequence, future, kwargs = (
+            PREDICTION_QUEUE.get()
+        )
+
+        try:
+            if future.set_running_or_notify_cancel():
+
+                print(
+                    f"[PREDICTION QUEUE] STARTING | "
+                    f"Priority: {priority} | "
+                    f"Sequence: {sequence} | "
+                    f"League: {kwargs.get('league')}",
+                    flush=True,
+                )
+
+                try:
+                    cancel_check = kwargs.get("cancel_check")
+
+                    if cancel_check and cancel_check():
+                        raise InterruptedError("Team refresh cancelled")
+
+                    start_time = time.perf_counter()
+
+                    print(
+                        f"[PREDICTION QUEUE] EXECUTING | "
+                        f"Priority: {priority} | "
+                        f"Sequence: {sequence}",
+                        flush=True,
+                    )
+
+                    result = predict(**kwargs)
+
+                    elapsed = time.perf_counter() - start_time
+
+                    print(
+                        f"[PREDICTION QUEUE] FINISHED | "
+                        f"Priority: {priority} | "
+                        f"Sequence: {sequence} | "
+                        f"Time: {elapsed:.2f}s",
+                        flush=True,
+                    )
+
+                    future.set_result(result)
+                except Exception as exc:
+                    future.set_exception(exc)
+
+        finally:
+            PREDICTION_QUEUE.task_done()
+
+
+for _ in range(PREDICTION_WORKERS):
+    Thread(
+        target=prediction_worker,
+        daemon=True,
+    ).start()
+
+
+def submit_prediction(priority, **kwargs):
+
+    future = Future()
+
+    PREDICTION_QUEUE.put((
+        priority,
+        next(PREDICTION_SEQUENCE),
+        future,
+        kwargs,
+    ))
+
+    return future
+
+
+async def run_prediction(priority, **kwargs):
+
+    print(
+        f"[PREDICTION SUBMITTED] Priority: {priority} | "
+        f"League: {kwargs.get('league')}",
+        flush=True,
+    )
+
+    cancel_check = kwargs.get("cancel_check")
+
+    future = submit_prediction(
+        priority,
+        **kwargs,
+    )
+
+    wrapped_future = asyncio.wrap_future(future)
+
+    # Consume a possible exception if the request stops waiting
+    # while an already-running worker finishes.
+    def consume_exception(done_future):
+        if not done_future.cancelled():
+            done_future.exception()
+
+    wrapped_future.add_done_callback(consume_exception)
+
+    while True:
+
+        if cancel_check and cancel_check():
+
+            # If the job hasn't started, this removes its ability
+            # to execute when a worker eventually reaches it.
+            future.cancel()
+
+            raise InterruptedError("Team refresh cancelled")
+
+        try:
+            return await asyncio.wait_for(
+                asyncio.shield(wrapped_future),
+                timeout=0.1,
+            )
+
+        except asyncio.TimeoutError:
+            continue
+
+
+def run_prediction_sync(priority, **kwargs):
+
+    future = submit_prediction(
+        priority,
+        **kwargs,
+    )
+
+    return future.result()
+
+
+# ---------------------------------
+# PREDICTION PRIORITY GATE
+# ---------------------------------
+
+PREDICTION_GATE = asyncio.Condition()
+
+GAMES_WAITING = 0
+GAMES_RUNNING = False
+ACTIVE_TEAM_PREDICTIONS = 0
+
+
+async def acquire_games_priority():
+    global GAMES_WAITING, GAMES_RUNNING
+
+    async with PREDICTION_GATE:
+        GAMES_WAITING += 1
+
+        print(
+            f"[PRIORITY] GAMES WAITING: {GAMES_WAITING} | "
+            f"Teams active: {ACTIVE_TEAM_PREDICTIONS}",
+            flush=True,
+        )
+
+        try:
+            await PREDICTION_GATE.wait_for(
+                lambda: (
+                    not GAMES_RUNNING
+                    and ACTIVE_TEAM_PREDICTIONS == 0
+                )
+            )
+
+            GAMES_RUNNING = True
+
+            print(
+                "[PRIORITY] GAMES ACQUIRED GATE",
+                flush=True,
+            )
+
+        finally:
+            GAMES_WAITING -= 1
+
+async def release_games_priority():
+
+    global GAMES_RUNNING
+
+    async with PREDICTION_GATE:
+        GAMES_RUNNING = False
+        PREDICTION_GATE.notify_all()
+
+
+async def acquire_team_prediction(generation):
+    global ACTIVE_TEAM_PREDICTIONS
+
+    while not is_team_refresh_cancelled(generation):
+
+        async with PREDICTION_GATE:
+            try:
+                await asyncio.wait_for(
+                    PREDICTION_GATE.wait_for(
+                        lambda: (
+                            GAMES_WAITING == 0
+                            and not GAMES_RUNNING
+                        )
+                    ),
+                    timeout=0.1,
+                )
+
+            except asyncio.TimeoutError:
+                continue
+
+            if is_team_refresh_cancelled(generation):
+                raise InterruptedError("Team refresh cancelled")
+
+            ACTIVE_TEAM_PREDICTIONS += 1
+
+            print(
+                f"[PRIORITY] TEAM ACQUIRED GATE | "
+                f"Active teams: {ACTIVE_TEAM_PREDICTIONS}",
+                flush=True,
+            )
+
+            return
+
+    raise InterruptedError("Team refresh cancelled")
+
+
+async def release_team_prediction():
+
+    global ACTIVE_TEAM_PREDICTIONS
+
+    async with PREDICTION_GATE:
+        ACTIVE_TEAM_PREDICTIONS -= 1
+        PREDICTION_GATE.notify_all()
+
+
+# Prevent overlapping requests from predicting same league
+# using same dataset/model generation simultaneously
+LEAGUE_PREDICTION_LOCKS = {}
+LEAGUE_PREDICTION_LOCKS_GUARD = asyncio.Lock()
+
+
+async def get_league_prediction_lock(key):
+    async with LEAGUE_PREDICTION_LOCKS_GUARD:
+        if key not in LEAGUE_PREDICTION_LOCKS:
+            LEAGUE_PREDICTION_LOCKS[key] = asyncio.Lock()
+
+        return LEAGUE_PREDICTION_LOCKS[key]
 
 # ---------------------------------
 # COMPLETED GAME BATCHING
@@ -336,10 +616,10 @@ def validate_games_against_processed(all_games, slot="primary"):
                 flush=True,
             )
 
-            processed = pd.read_csv(
+            processed = get_processed_data(
                 processed_path,
                 dtype={"game_id": str},
-            )
+            ).copy()
 
             processed["game_id"] = (
                 processed["game_id"]
@@ -807,15 +1087,15 @@ async def recover_completed_games(request: Request):
     # UPGRADE READER TO WRITER
     # ---------------------------------
 
-    # upgrade_dataset_reader releases this request's reader lease
-    # even if the upgrade times out.
-    request.state.dataset_reader_released = True
-
     try:
         await run_in_threadpool(
             upgrade_dataset_reader,
             slot,
         )
+
+        # The reader lease was successfully released
+        # and this request now owns the writer lock
+        request.state.dataset_reader_released = True
 
     except TimeoutError as exc:
         raise HTTPException(
@@ -1336,7 +1616,7 @@ def warm_cache(version: int):
     # ---------------------------------
 
     total_tasks = len(teams_to_warm) + len(games_to_warm)
-    log(f"Submitting {total_tasks} detail requests to 8 workers")
+    log(f"Submitting {total_tasks} detail requests to {WARM_CACHE_WORKERS} workers")
 
     print(
         f"[WARM] Starting detail cache warming: "
@@ -1393,7 +1673,7 @@ def warm_cache(version: int):
             time.perf_counter() - task_start
         ), last_error
 
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    with ThreadPoolExecutor(max_workers=WARM_CACHE_WORKERS) as executor:
 
         tasks = {}
 
@@ -1888,17 +2168,18 @@ def update_model_route(request: Request):
         with lock:
             print("UPDATE MODEL: Starting", flush=True)
 
-            # Train all candidate models
-            model_versions = update_all_models()
+            # Identify currently active dataset
+            active_version = get_data_version()
+            active_slot = get_dataset_slot(active_version)
+
+            # Train candidate models using active dataset
+            model_versions = update_all_models(slot=active_slot)
 
             if not model_versions:
                 raise RuntimeError("No candidate models were generated")
 
             # Create a new cache generation
             candidate_version = generate_data_version()
-
-            active_version = get_data_version()
-            active_slot = get_dataset_slot(active_version)
 
             set_dataset_slot(
                 candidate_version,
@@ -2034,6 +2315,9 @@ async def process_league_games(
     cached_by_date = {}
     missing_dates = []
 
+    slot = request.state.dataset_slot
+
+    # Identify initial cache hits and misses
     for current_date in dates:
         cached_date = cache_lookup[(current_league, current_date)]
 
@@ -2042,141 +2326,232 @@ async def process_league_games(
         else:
             missing_dates.append(current_date)
 
-    print(
-        f"{current_league}: "
-        f"{len(cached_by_date)} cached dates, "
-        f"{len(missing_dates)} missing dates"
-        f"\n\n{'-' * 65}\n",
-        flush=True,
-    )
-
-    # Group consecutive missing dates
-    missing_groups = []
-
-    for current_date in missing_dates:
-        if not missing_groups:
-            missing_groups.append([current_date])
-            continue
-
-        previous_date = pd.Timestamp(missing_groups[-1][-1])
-        current_timestamp = pd.Timestamp(current_date)
-
-        if (current_timestamp - previous_date).days == 1:
-            missing_groups[-1].append(current_date)
-        else:
-            missing_groups.append([current_date])
-
-    # Fetch missing date ranges
-    for date_group in missing_groups:
-
-        group_start = pd.Timestamp(date_group[0])
-        group_end = pd.Timestamp(date_group[-1])
-
-        prediction_start = group_start - pd.Timedelta(days=1)
-
-        days_ahead = (
-            (group_end - prediction_start).days + 2
-        )
-
-        _, processed_path = get_dataset_paths(
+    if missing_dates:
+        model_version = await run_in_threadpool(
+            get_model_version,
+            version,
             current_league,
-            request.state.dataset_slot,
         )
 
-        async with PREDICTION_SEMAPHORE:
-            predictions = await run_in_threadpool(
-                predict,
-                start_date=prediction_start,
-                days_ahead=days_ahead,
-                league=current_league,
-                model_version=get_model_version(version, current_league),
-                processed_path=processed_path,
-            )
-
-        if predictions.empty:
-            predictions = pd.DataFrame(
-                columns=PREDICTION_FEATURES
-            )
-        else:
-            predictions["game_id"] = (
-                predictions["game_id"].astype(str)
-            )
-
-            predictions["date"] = pd.to_datetime(
-                predictions["date"],
-                utc=True,
-                errors="coerce",
-            )
-
-        for column in PREDICTION_FEATURES:
-            if column not in predictions.columns:
-                predictions[column] = None
-
-        predictions["status"] = predictions["status"].fillna(
-            encode_game_status("UNKNOWN")
+        # Same league, dataset, model, version and timezone
+        # means requests must share same prediction lock
+        lock_key = (
+            str(version),
+            slot,
+            str(model_version),
+            current_league,
+            timezone,
         )
 
-        predictions["game_phase"] = predictions["game_phase"].fillna(
-            encode_game_phase("UNKNOWN")
+        prediction_lock = await get_league_prediction_lock(
+            lock_key
         )
 
-        # Cache each date separately
-        local_dates = None
+        async with prediction_lock:
 
-        if not predictions.empty:
-            local_dates = (
-                predictions["date"]
-                .dt.tz_convert(local_tz)
-                .dt.strftime("%Y-%m-%d")
-            )
-
-        for current_date in date_group:
-
-            if predictions.empty:
-                date_games = pd.DataFrame(
-                    columns=PREDICTION_FEATURES
+            # Another request may have populated Redis while
+            # this request was waiting for the lock
+            missing_cache_keys = [
+                make_cache_key(
+                    "games",
+                    version,
+                    {
+                        "league": current_league,
+                        "date": current_date,
+                        "timezone": timezone,
+                    },
                 )
-            else:
-                date_games = predictions[
-                    local_dates == current_date
-                ].copy()
+                for current_date in missing_dates
+            ]
 
-            date_games = date_games[
-                PREDICTION_FEATURES
-            ].copy()
-
-            date_games["league"] = current_league
-
-            date_games = date_games.astype(
-                object
-            ).where(
-                pd.notna(date_games),
-                None,
+            refreshed_results = await run_in_threadpool(
+                get_cached_many,
+                missing_cache_keys,
             )
 
-            date_result = date_games.to_dict(
-                orient="records"
+            still_missing = []
+
+            for current_date, cached_result in zip(
+                missing_dates,
+                refreshed_results,
+            ):
+                if cached_result is not None:
+                    cached_by_date[current_date] = cached_result
+                else:
+                    still_missing.append(current_date)
+
+            print(
+                f"{current_league}: "
+                f"{len(cached_by_date)} cached dates, "
+                f"{len(still_missing)} missing dates "
+                f"(after lock check)"
+                f"\n\n{'-' * 65}\n",
+                flush=True,
             )
 
-            date_cache_key = make_cache_key(
-                "games",
-                version,
-                {
-                    "league": current_league,
-                    "date": current_date,
-                    "timezone": timezone,
-                },
+            print(
+                f"[GAMES PREDICTION CHECK] "
+                f"League: {current_league} | "
+                f"Requested dates: {len(dates)} | "
+                f"Initially missing: {len(missing_dates)} | "
+                f"Still missing: {len(still_missing)}",
+                flush=True,
             )
 
-            cache_result(
-                request,
-                date_cache_key,
-                date_result,
+            print(
+                f"[GAMES PREDICTION DATES] "
+                f"League: {current_league} | "
+                f"Dates: {still_missing}",
+                flush=True,
             )
 
-            cached_by_date[current_date] = date_result
+            # Group remaining consecutive missing dates
+            missing_groups = []
 
-    # Return league games
+            for current_date in still_missing:
+                if not missing_groups:
+                    missing_groups.append([current_date])
+                    continue
+
+                previous_date = pd.Timestamp(
+                    missing_groups[-1][-1]
+                )
+
+                current_timestamp = pd.Timestamp(current_date)
+
+                if (
+                    current_timestamp - previous_date
+                ).days == 1:
+                    missing_groups[-1].append(current_date)
+                else:
+                    missing_groups.append([current_date])
+
+
+            # Only block team predictions if games actually need predictions
+            if missing_groups:
+                await acquire_games_priority()
+
+                try:
+                    # Predict only dates that are still missing
+                    for date_group in missing_groups:
+
+                        group_start = pd.Timestamp(date_group[0])
+                        group_end = pd.Timestamp(date_group[-1])
+
+                        prediction_start = (
+                            group_start - pd.Timedelta(days=1)
+                        )
+
+                        days_ahead = (
+                            (group_end - prediction_start).days + 2
+                        )
+
+                        _, processed_path = get_dataset_paths(
+                            current_league,
+                            slot,
+                        )
+
+                        predictions = await run_prediction(
+                            priority=0,
+                            start_date=prediction_start,
+                            days_ahead=days_ahead,
+                            league=current_league,
+                            model_version=model_version,
+                            processed_path=processed_path,
+                        )
+
+                        if predictions.empty:
+                            predictions = pd.DataFrame(
+                                columns=PREDICTION_FEATURES
+                            )
+                        else:
+                            predictions["game_id"] = (
+                                predictions["game_id"].astype(str)
+                            )
+
+                            predictions["date"] = pd.to_datetime(
+                                predictions["date"],
+                                utc=True,
+                                errors="coerce",
+                            )
+
+                        for column in PREDICTION_FEATURES:
+                            if column not in predictions.columns:
+                                predictions[column] = None
+
+                        predictions["status"] = (
+                            predictions["status"].fillna(
+                                encode_game_status("UNKNOWN")
+                            )
+                        )
+
+                        predictions["game_phase"] = (
+                            predictions["game_phase"].fillna(
+                                encode_game_phase("UNKNOWN")
+                            )
+                        )
+
+                        local_dates = None
+
+                        if not predictions.empty:
+                            local_dates = (
+                                predictions["date"]
+                                .dt.tz_convert(local_tz)
+                                .dt.strftime("%Y-%m-%d")
+                            )
+
+                        # Cache each date separately
+                        for current_date in date_group:
+
+                            if predictions.empty:
+                                date_games = pd.DataFrame(
+                                    columns=PREDICTION_FEATURES
+                                )
+                            else:
+                                date_games = predictions[
+                                    local_dates == current_date
+                                ].copy()
+
+                            date_games = date_games[
+                                PREDICTION_FEATURES
+                            ].copy()
+
+                            date_games["league"] = current_league
+
+                            date_games = date_games.astype(
+                                object
+                            ).where(
+                                pd.notna(date_games),
+                                None,
+                            )
+
+                            date_result = date_games.to_dict(
+                                orient="records"
+                            )
+
+                            date_cache_key = make_cache_key(
+                                "games",
+                                version,
+                                {
+                                    "league": current_league,
+                                    "date": current_date,
+                                    "timezone": timezone,
+                                },
+                            )
+
+                            cache_result(
+                                request,
+                                date_cache_key,
+                                date_result,
+                            )
+
+                            cached_by_date[current_date] = date_result
+
+                finally:
+                    await release_games_priority()
+
+
+    # Return games in requested date order
     league_games = []
 
     for current_date in dates:
@@ -2185,7 +2560,6 @@ async def process_league_games(
         )
 
     return league_games
-
 
 
 @router.get("/api/games")
@@ -2311,6 +2685,13 @@ async def games(request: Request):
         cache_keys,
     )
 
+    print(
+        f"[GAMES TIMING] Initial cache lookup: "
+        f"{time.perf_counter() - start_time:.4f}s | "
+        f"Keys: {len(cache_keys)}",
+        flush=True,
+    )
+
     cache_lookup = {
         key: result
         for key, result in zip(cache_tasks, cache_results)
@@ -2332,14 +2713,55 @@ async def games(request: Request):
                 timezone=timezone,
             )
             for current_league in leagues
-        ]
+        ],
+        return_exceptions=True,
     )
 
-    all_games = [
-        game
-        for league_games in league_results
-        for game in league_games
-    ]
+    print(
+        f"[GAMES TIMING] League processing: "
+        f"{time.perf_counter() - start_time:.4f}s",
+        flush=True,
+    )
+
+
+    all_games = []
+    failed_leagues = []
+
+    for current_league, league_result in zip(leagues, league_results):
+
+        if isinstance(league_result, asyncio.CancelledError):
+            raise league_result
+
+        if isinstance(league_result, Exception):
+            failed_leagues.append(current_league)
+
+            print(
+                f"[GAMES ERROR] {current_league.upper()} failed: "
+                f"{type(league_result).__name__}: {league_result}",
+                flush=True,
+            )
+
+            continue
+
+        all_games.extend(league_result)
+
+    if failed_leagues:
+        print(
+            f"[GAMES WARNING] Failed leagues: {', '.join(failed_leagues)}",
+            flush=True,
+        )
+
+    # If every league failed report a provider/service failure
+    # Empty list should mean processing succeeded but no games were found
+    if failed_leagues and len(failed_leagues) == len(leagues):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "Unable to retrieve games from any requested league.",
+                "failed_leagues": failed_leagues,
+            },
+        )
+
 
     # ---------------------------------
     # APPLY REQUEST FILTERS
@@ -2370,6 +2792,13 @@ async def games(request: Request):
 
     else:
         result = []
+
+    print(
+        f"[GAMES TIMING] Filtering and DataFrame: "
+        f"{time.perf_counter() - start_time:.4f}s | "
+        f"Games: {len(result)}",
+        flush=True,
+    )
 
     # ---------------------------------
     # APPLY LATEST LIVE SCORES (BATCHED)
@@ -2409,6 +2838,13 @@ async def games(request: Request):
         score_keys,
     )
 
+    print(
+        f"[GAMES TIMING] Live-score lookup: "
+        f"{time.perf_counter() - start_time:.4f}s | "
+        f"Keys: {len(score_keys)}",
+        flush=True,
+    )
+
     for game, cached_score in zip(score_games, score_results):
         apply_cached_live_score(game, cached_score)
 
@@ -2421,71 +2857,21 @@ async def games(request: Request):
 
     return cached_response(result)
 
-@router.get("/api/team/{league}/{team_slug}")
-async def team(league: str, team_slug: str, request: Request):
 
+def build_team_result(
+    league,
+    team_slug,
+    team_id,
+    team_name,
+    version,
+    processed_path,
+    games,
+):
     start_time = time.perf_counter()
 
-    team_id = request.query_params.get("id")
-    team_name = unslugify(team_slug)
+    processed = get_processed_data(processed_path)
 
-    # ---------------------------------
-    # CHECKING IF CACHED
-    # ---------------------------------
-
-    version = request.state.cache_version
-
-    cache_key = make_cache_key(
-        "team",
-        version,
-        {
-            "league": league,
-            "team_slug": team_slug,
-            "team_id": str(team_id) if team_id else None,
-        },
-    )
-
-    refresh = (
-        request.query_params.get("refresh", "false").lower() == "true"
-    )
-
-    cached = get_cached(cache_key)
-
-    # Normal request: return cached data
-    # Refresh request: check processed CSV
-    if cached is not None and not refresh:
-        print(
-            f"TEAM CACHE HIT: {league} / {team_slug}",
-            flush=True,
-        )
-        return cached_response(cached)
-
-    if refresh:
-        print(
-            f"TEAM REFRESH: Rebuilding {league} / {team_slug}",
-            flush=True,
-        )
-    else:
-        print(
-            f"TEAM CACHE MISS: {league} / {team_slug}",
-            flush=True,
-        )
-
-    if league not in SPORT_CONFIG:
-        return JSONResponse(
-            status_code=400,
-            content={"error": f"Unknown league: {league}"}
-        )
-
-    _, processed_path = get_dataset_paths(
-        league,
-        request.state.dataset_slot,
-    )
-
-    processed = await run_in_threadpool(
-        pd.read_csv,
-        processed_path,
-    )
+    processed = processed.copy()
 
     processed["game_id"] = processed["game_id"].astype(str).str.replace(
         r"\.0$",
@@ -2777,14 +3163,7 @@ async def team(league: str, team_slug: str, request: Request):
     # LIVE & UPCOMING GAMES
     # ---------------------------------
 
-    games = await run_in_threadpool(
-        predict,
-        league=league,
-        start_date=now,
-        days_ahead=14,
-        model_version=get_model_version(version, league),
-        processed_path=processed_path,
-    )
+    games = games.copy()
 
     upcoming_games = []
 
@@ -2874,6 +3253,192 @@ async def team(league: str, team_slug: str, request: Request):
         "upcoming_games": upcoming_games,
     }
 
+    return result
+
+
+async def acquire_team_refresh_slot(generation):
+    while not is_team_refresh_cancelled(generation):
+        try:
+            await asyncio.wait_for(
+                TEAM_REFRESH_SEMAPHORE.acquire(),
+                timeout=0.1,
+            )
+            return True
+
+        except asyncio.TimeoutError:
+            continue
+
+    return False
+
+
+async def wait_for_team_refresh_delay(generation):
+    deadline = time.monotonic() + TEAM_REFRESH_START_DELAY
+
+    while time.monotonic() < deadline:
+        if is_team_refresh_cancelled(generation):
+            return False
+
+        await asyncio.sleep(0.1)
+
+    return not is_team_refresh_cancelled(generation)
+
+
+@router.get("/api/team/{league}/{team_slug}")
+async def team(league: str, team_slug: str, request: Request):
+
+    start_time = time.perf_counter()
+
+    team_refresh_generation = get_team_refresh_generation()
+
+    team_id = request.query_params.get("id")
+    team_name = unslugify(team_slug)
+
+    # ---------------------------------
+    # CHECKING IF CACHED
+    # ---------------------------------
+
+    version = request.state.cache_version
+
+    cache_key = make_cache_key(
+        "team",
+        version,
+        {
+            "league": league,
+            "team_slug": team_slug,
+            "team_id": str(team_id) if team_id else None,
+        },
+    )
+
+    refresh = (
+        request.query_params.get("refresh", "false").lower() == "true"
+    )
+
+    cached = await run_in_threadpool(
+        get_cached,
+        cache_key,
+    )
+
+    # Normal request: return cached data
+    # Refresh request: check processed CSV
+    if cached is not None and not refresh:
+        print(
+            f"TEAM CACHE HIT: {league} / {team_slug}",
+            flush=True,
+        )
+        return cached_response(cached)
+
+    if refresh:
+        print(
+            f"TEAM REFRESH: Rebuilding {league} / {team_slug}",
+            flush=True,
+        )
+    else:
+        print(
+            f"TEAM CACHE MISS: {league} / {team_slug}",
+            flush=True,
+        )
+
+    if league not in SPORT_CONFIG:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Unknown league: {league}"}
+        )
+
+    _, processed_path = get_dataset_paths(
+        league,
+        request.state.dataset_slot,
+    )
+
+
+    try:
+        # Give new league page time to load cached team data
+        if not await wait_for_team_refresh_delay(
+            team_refresh_generation
+        ):
+            raise InterruptedError("Team refresh cancelled")
+
+        # Wait for a refresh slot, but remain cancellable while waiting.
+        if not await acquire_team_refresh_slot(team_refresh_generation):
+            raise InterruptedError("Team refresh cancelled")
+
+        try:
+            if is_team_refresh_cancelled(team_refresh_generation):
+                raise InterruptedError("Team refresh cancelled")
+
+            await acquire_team_prediction(team_refresh_generation)
+
+            try:
+                # Check again after acquiring priority gate
+                if is_team_refresh_cancelled(team_refresh_generation):
+                    raise InterruptedError("Team refresh cancelled")
+
+                prediction_start = pd.Timestamp.now(tz="UTC")
+
+                model_version = await run_in_threadpool(
+                    get_model_version,
+                    version,
+                    league,
+                )
+
+                games = await run_prediction(
+                    priority=1,
+                    league=league,
+                    start_date=prediction_start,
+                    days_ahead=14,
+                    model_version=model_version,
+                    processed_path=processed_path,
+                    cancel_check=lambda: is_team_refresh_cancelled(
+                        team_refresh_generation
+                    ),
+                )
+
+                if is_team_refresh_cancelled(team_refresh_generation):
+                    raise InterruptedError("Team refresh cancelled")
+
+                result = await run_in_threadpool(
+                    build_team_result,
+                    league,
+                    team_slug,
+                    team_id,
+                    team_name,
+                    version,
+                    processed_path,
+                    games,
+                )
+
+                if is_team_refresh_cancelled(team_refresh_generation):
+                    raise InterruptedError("Team refresh cancelled")
+
+            finally:
+                await release_team_prediction()
+
+        finally:
+            TEAM_REFRESH_SEMAPHORE.release()
+
+    except InterruptedError:
+        print(
+            f"TEAM REFRESH CANCELLED: {league} / {team_slug}",
+            flush=True,
+        )
+
+        if cached is not None:
+            return cached_response(cached)
+
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Team refresh cancelled"},
+        )
+
+        # Preserve any existing cached result
+        if cached is not None:
+            return cached_response(cached)
+
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Team refresh cancelled"},
+        )
+
+
     # ---------------------------------
     # COMPARE AGAINST EXISTING CACHE
     # ---------------------------------
@@ -2897,8 +3462,25 @@ async def team(league: str, team_slug: str, request: Request):
             flush=True,
         )
 
+    # Do not cache results from an obsolete refresh
+    if is_team_refresh_cancelled(team_refresh_generation):
+        print(
+            f"TEAM REFRESH CANCELLED BEFORE CACHE: "
+            f"{league} / {team_slug}",
+            flush=True,
+        )
+
+        if cached is not None:
+            return cached_response(cached)
+
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Team refresh cancelled"},
+        )
+
     # Cache on miss or replace stale data
-    cache_result(
+    await run_in_threadpool(
+        cache_result,
         request,
         cache_key,
         result,
@@ -2977,7 +3559,10 @@ async def game(game_id: str, request: Request):
         },
     )
 
-    cached = get_cached(cache_key)
+    cached = await run_in_threadpool(
+        get_cached,
+        cache_key,
+    )
 
     if cached is not None:
         print(
@@ -3009,14 +3594,26 @@ async def game(game_id: str, request: Request):
         (prediction_end - prediction_start).days + 2
     )
 
-    games = await run_in_threadpool(
-        predict,
-        league=league,
-        start_date=prediction_start,
-        days_ahead=days_ahead,
-        model_version=get_model_version(version, league),
-        processed_path=processed_path,
+    model_version = await run_in_threadpool(
+        get_model_version,
+        version,
+        league,
     )
+
+    await acquire_games_priority()
+
+    try:
+        games = await run_prediction(
+            priority=0,
+            league=league,
+            start_date=prediction_start,
+            days_ahead=days_ahead,
+            model_version=model_version,
+            processed_path=processed_path,
+        )
+
+    finally:
+        await release_games_priority()
 
     if games.empty:
         return JSONResponse(
@@ -3046,9 +3643,11 @@ async def game(game_id: str, request: Request):
     # ---------------------------------
 
     processed = await run_in_threadpool(
-        pd.read_csv,
+        get_processed_data,
         processed_path,
     )
+
+    processed = processed.copy()
 
     processed["date"] = pd.to_datetime(
         processed["date"],
@@ -3343,9 +3942,11 @@ async def game_score(game_id: str, request: Request):
     )
 
     processed = await run_in_threadpool(
-        pd.read_csv,
+        get_processed_data,
         processed_path,
     )
+
+    processed = processed.copy()
 
     if "game_phase" not in processed.columns:
         processed["game_phase"] = -1
@@ -4085,6 +4686,21 @@ def unslugify(value):
         for word in value.split("-")
     )
 
+@router.post("/api/team-refresh/cancel")
+async def cancel_team_refresh():
+    generation = cancel_team_refresh_generation()
+
+    print(
+        f"[TEAM REFRESH] CANCELLATION REQUESTED | "
+        f"Generation: {generation}",
+        flush=True,
+    )
+
+    return {
+        "success": True,
+        "generation": generation,
+    }
+
 app.include_router(router)
 
 if __name__ == "__main__":
@@ -4094,5 +4710,6 @@ if __name__ == "__main__":
         "app:app",
         host="127.0.0.1",
         port=5002,
-        reload=True
+        workers=APP_WORKERS,
+        reload=False,
     )

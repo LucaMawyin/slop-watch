@@ -349,6 +349,28 @@ export default function SportPage() {
         };
     }, [games.length, loading]);
 
+    const previousCategory = useRef(category);
+
+    useEffect(() => {
+        if (previousCategory.current !== category) {
+            fetch(
+                `${process.env.NEXT_PUBLIC_API_URL}/api/team-refresh/cancel`,
+                {
+                    method: "POST",
+                    cache: "no-store",
+                    keepalive: true,
+                }
+            ).catch((error) => {
+                console.error(
+                    "Failed to cancel team refreshes:",
+                    error
+                );
+            });
+
+            previousCategory.current = category;
+        }
+    }, [category]);
+
     if (!isValidLeague && !isValidSport) {
         notFound();
     }

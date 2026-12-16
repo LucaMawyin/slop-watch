@@ -80,6 +80,22 @@ function GamesContent() {
     const gamesBaseUrl = category
         ? `/${category}/games`
         : "/games";
+
+    // Cancel obsolete team refreshes when entering general games page
+    useEffect(() => {
+        if (category !== null) return;
+
+        fetch(
+            `${process.env.NEXT_PUBLIC_API_URL}/api/team-refresh/cancel`,
+            {
+                method: "POST",
+                cache: "no-store",
+                keepalive: true,
+            }
+        ).catch((error) => {
+            console.error("Failed to cancel team refreshes:", error);
+        });
+    }, [category]);
         
     const displayName = leagues.find((item) => item.id === league)?.name || sport;
 
@@ -314,6 +330,7 @@ function GamesContent() {
         nextRange.end
     );
 
+
     useEffect(() => {
         const controller = new AbortController();
 
@@ -331,7 +348,7 @@ function GamesContent() {
                 nextRange.end
             );
 
-            // Immediately display cached games if available
+            // Display cached games immediately
             const cachedPrevious = gamesCache.current.get(previousKey);
             const cachedNext = gamesCache.current.get(nextKey);
 
@@ -371,78 +388,95 @@ function GamesContent() {
                 const { version } = await versionResponse.json() as any;
                 const versionString = String(version);
 
-                const fetchRange = async (
-                    range: { start: string; end: string },
-                    key: string
-                ) => {
-                    const cached = gamesCache.current.get(key);
+                const previousValid =
+                    cachedPrevious?.version === versionString;
 
-                    if (cached?.version === versionString) {
-                        return cached.games;
+                const nextValid =
+                    cachedNext?.version === versionString;
+
+                // Only fetch if an adjacent range is missing or outdated
+                if (previousValid && nextValid) return;
+
+                const combinedStart = previousValid
+                    ? nextRange.start
+                    : previousRange.start;
+
+                const combinedEnd = nextValid
+                    ? previousRange.end
+                    : nextRange.end;
+
+                const params = new URLSearchParams();
+
+                if (sport) {
+                    params.set("sport", slugify(sport));
+                } else if (league) {
+                    params.set("league", league);
+                }
+
+                params.set("start", combinedStart);
+                params.set("end", combinedEnd);
+                params.set("version", versionString);
+
+                const response = await fetch(
+                    `${process.env.NEXT_PUBLIC_API_URL}/api/games?${params}`,
+                    {
+                        cache: "no-store",
+                        signal: controller.signal,
                     }
+                );
 
-                    const params = new URLSearchParams();
+                if (!response.ok) {
+                    throw new Error("Failed to fetch adjacent games");
+                }
 
-                    if (sport) {
-                        params.set("sport", slugify(sport));
-                    } else if (league) {
-                        params.set("league", league);
-                    }
-
-                    params.set("start", range.start);
-                    params.set("end", range.end);
-                    params.set("version", versionString);
-
-                    const response = await fetch(
-                        `${process.env.NEXT_PUBLIC_API_URL}/api/games?${params}`,
-                        {
-                            cache: "no-store",
-                            signal: controller.signal,
-                        }
-                    );
-
-                    if (!response.ok) {
-                        throw new Error("Failed to fetch adjacent games");
-                    }
-
-                    const data: Game[] = await response.json();
-
-                    const filteredGames = data.filter((game) => {
-                        const localDate = formatDate(new Date(game.date));
-
-                        return (
-                            localDate >= range.start &&
-                            localDate <= range.end
-                        );
-                    });
-
-                    gamesCache.current.set(key, {
-                        games: filteredGames,
-                        version: versionString,
-                    });
-
-                    return filteredGames;
-                };
-
-                const [previous, next] = await Promise.all([
-                    fetchRange(previousRange, previousKey),
-                    fetchRange(nextRange, nextKey),
-                ]);
+                const data: Game[] = await response.json();
 
                 if (controller.signal.aborted) return;
 
-                setPreviousGames(previous);
-                setPreviousGamesKey(previousKey);
+                const filterRange = (
+                    range: { start: string; end: string }
+                ) => data.filter((game) => {
+                    const localDate = formatDate(new Date(game.date));
 
-                setNextGames(next);
-                setNextGamesKey(nextKey);
+                    return (
+                        localDate >= range.start &&
+                        localDate <= range.end
+                    );
+                });
+
+                if (!previousValid) {
+                    const previous = filterRange(previousRange);
+
+                    gamesCache.current.set(previousKey, {
+                        games: previous,
+                        version: versionString,
+                    });
+
+                    setPreviousGames(previous);
+                    setPreviousGamesKey(previousKey);
+                }
+
+                if (!nextValid) {
+                    const next = filterRange(nextRange);
+
+                    gamesCache.current.set(nextKey, {
+                        games: next,
+                        version: versionString,
+                    });
+
+                    setNextGames(next);
+                    setNextGamesKey(nextKey);
+                }
 
             } catch (error) {
                 if (
                     error instanceof Error &&
                     error.name !== "AbortError"
                 ) {
-                    console.error("Failed to preload adjacent games:", error);
+                    console.error(
+                        "Failed to preload adjacent games:",
+                        error
+                    );
                 }
             } finally {
                 if (!controller.signal.aborted) {
@@ -588,78 +622,6 @@ function GamesContent() {
                 setLoading(false);
                 setLoadedDateKey(dateKey);
 
-                // Fetch scores in background
-                // Prioritize games that appear first in live sort order
-                const fetchInitialScores = async () => {
-                    const liveGames = filteredGames
-                        .filter((game) => {
-                            return (
-                                game.actual_slop == null &&
-                                new Date(game.date).getTime() <= Date.now()
-                            );
-                        })
-                        .sort(
-                            (a, b) =>
-                                new Date(a.date).getTime() -
-                                new Date(b.date).getTime()
-                        );
-
-                    await Promise.allSettled(
-                        liveGames.map(async (game) => {
-                            const params = new URLSearchParams({
-                                league: game.league,
-                                date: game.date,
-                            });
-
-                            const response = await fetch(
-                                `${process.env.NEXT_PUBLIC_API_URL}/api/game/${game.game_id}/score?${params}`,
-                                {
-                                    cache: "no-store",
-                                    signal: controller.signal,
-                                }
-                            );
-
-                            if (!response.ok) {
-                                throw new Error(
-                                    `Game ${game.game_id}: HTTP ${response.status}`
-                                );
-                            }
-
-                            const score: LiveScore = await response.json();
-
-                            if (controller.signal.aborted) return;
-
-                            setGames((current) =>
-                                current.map((item) =>
-                                    item.game_id === game.game_id &&
-                                    item.league === game.league
-                                        ? {
-                                            ...item,
-
-                                            // Scores
-                                            home_score: score.home_score ?? item.home_score,
-                                            away_score: score.away_score ?? item.away_score,
-
-                                            // Details
-                                            status: score.status ?? item.status,
-                                            game_phase: score.game_phase ?? item.game_phase,
-                                            phase_detail: score.phase_detail,
-                                            phase_remaining: score.phase_remaining,
-
-                                            // Metrics
-                                            actual_slop: score.actual_slop ?? item.actual_slop,
-                                            actual_watchability: score.actual_watchability ?? item.actual_watchability,
-                                            watchability_percentile: score.watchability_percentile ?? item.watchability_percentile,
-                                            slop_percentile: score.slop_percentile ?? item.slop_percentile,
-                                        }
-                                        : item
-                                )
-                            );
-                        })
-                    );
-                };
-
-                fetchInitialScores();
                 setError(null);
 
             } catch (err) {

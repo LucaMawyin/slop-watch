@@ -7,6 +7,7 @@ import TeamLogo from "@/components/TeamLogo";
 import { leagues as leagueConfig } from "@/lib/leagues";
 import { useParams } from "next/navigation";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { getTeamLogo } from "@/lib/teamLogos";
 
 interface SportTeamsProps {
     leagues: string[];
@@ -76,10 +77,24 @@ export default function SportTeams({
                         const data: Omit<Team, "league">[] =
                             await response.json();
 
-                        return data.map((team) => ({
-                            ...team,
-                            league,
-                        }));
+                        const teamsWithLogos = await Promise.all(
+                            data.map(async (team) => {
+                                const logo = await getTeamLogo(
+                                    league,
+                                    team.id,
+                                    team.name
+                                );
+
+                                return logo
+                                    ? { ...team, league }
+                                    : null;
+                            })
+                        );
+
+                        return teamsWithLogos.filter(
+                            (team): team is Omit<Team, "league"> & { league: string } =>
+                                team !== null
+                        );
                     })
                 );
 
@@ -175,17 +190,32 @@ export default function SportTeams({
         .map((team) => `${team.league}:${team.id}`)
         .join(",");
 
+
     useEffect(() => {
         if (!visibleTeams.length) return;
 
+        let cancelled = false;
+        const controller = new AbortController();
+
         async function refreshVisibleTeams() {
             try {
-                // Get current data version once
+                // Give cached team data time to render before
+                // starting background predictions.
+                await new Promise((resolve) =>
+                    setTimeout(resolve, 1500)
+                );
+
+                if (cancelled) return;
+
+                // Get the current data version once.
                 if (!versionPromiseRef.current) {
                     versionPromiseRef.current = (async () => {
                         const response = await fetch(
                             `${process.env.NEXT_PUBLIC_API_URL}/api/version`,
-                            { cache: "no-store" }
+                            {
+                                cache: "no-store",
+                                signal: controller.signal,
+                            }
                         );
 
                         if (!response.ok) {
@@ -207,108 +237,105 @@ export default function SportTeams({
                     throw error;
                 }
 
-                await Promise.all(
-                    visibleTeams.map(async (team) => {
-                        const requestKey = `${team.league}:${team.id}`;
+                if (cancelled) return;
 
-                        // Dont request same team more than once
-                        if (requestedTeamsRef.current.has(requestKey)) {
-                            return;
+                // Process teams sequentially instead of all at once.
+                for (const team of visibleTeams) {
+                    if (cancelled) break;
+
+                    const requestKey = `${team.league}:${team.id}`;
+
+                    if (requestedTeamsRef.current.has(requestKey)) {
+                        continue;
+                    }
+
+                    requestedTeamsRef.current.add(requestKey);
+
+                    const query = new URLSearchParams({
+                        id: String(team.id),
+                        version,
+                        refresh: "true",
+                    });
+
+                    const teamUrl =
+                        `${process.env.NEXT_PUBLIC_API_URL}/api/team/${team.league}/${slugify(team.name)}?${query}`;
+
+                    try {
+                        const response = await fetch(
+                            teamUrl,
+                            {
+                                cache: "no-store",
+                                signal: controller.signal,
+                            }
+                        );
+
+                        if (!response.ok) {
+                            throw new Error(
+                                `Failed to refresh ${team.name}: ${response.status}`
+                            );
                         }
 
-                        requestedTeamsRef.current.add(requestKey);
+                        const data: {
+                            record: Team["record"];
+                            win_pct: number;
+                            team_badness: number;
+                        } = await response.json();
 
-                        const query = new URLSearchParams({
-                            id: String(team.id),
-                            version,
-                        });
+                        if (cancelled) break;
 
-                        const teamUrl =
-                            `${process.env.NEXT_PUBLIC_API_URL}/api/team/${team.league}/${slugify(team.name)}?${query}`;
+                        setTeams((current) =>
+                            current.map((currentTeam) =>
+                                currentTeam.league === team.league &&
+                                String(currentTeam.id) === String(team.id)
+                                    ? {
+                                        ...currentTeam,
+                                        record: data.record,
+                                        win_pct: data.win_pct,
+                                        team_badness: data.team_badness,
+                                    }
+                                    : currentTeam
+                            )
+                        );
 
-                        try {
-                            // Fetch cached team data immediately
-                            const response = await fetch(teamUrl);
-
-                            if (!response.ok) {
-                                throw new Error(
-                                    `Failed to fetch ${team.name} data.`
-                                );
-                            }
-
-                            const updateTeamStats = (stats: {
-                                record: Team["record"];
-                                win_pct: number;
-                                team_badness: number;
-                            }) => {
-                                setTeams((current) =>
-                                    current.map((currentTeam) =>
-                                        currentTeam.league === team.league &&
-                                        String(currentTeam.id) === String(team.id)
-                                            ? {
-                                                ...currentTeam,
-                                                record: stats.record,
-                                                win_pct: stats.win_pct,
-                                                team_badness: stats.team_badness,
-                                            }
-                                            : currentTeam
-                                    )
-                                );
-                            };
-
-                            const data: {
-                                record: Team["record"];
-                                win_pct: number;
-                                team_badness: number;
-                            } = await response.json();
-
-                            updateTeamStats(data);
-
-                            // Refresh in background
-                            const refreshUrl = new URL(teamUrl);
-                            refreshUrl.searchParams.set("refresh", "true");
-
-                            const refreshResponse = await fetch(
-                                refreshUrl.toString(),
-                                { cache: "no-store" }
-                            );
-
-                            if (!refreshResponse.ok) {
-                                console.error(
-                                    `Failed to refresh ${team.name}:`,
-                                    refreshResponse.status
-                                );
-                                return;
-                            }
-
-                            const refreshedData: {
-                                record: Team["record"];
-                                win_pct: number;
-                                team_badness: number;
-                            } = await refreshResponse.json();
-
-                            updateTeamStats(refreshedData);
-
-                        } catch (error) {
-                            console.error(
-                                `Failed to update ${team.name}:`,
-                                error
-                            );
-
-                            // Allow another attempt if request fails
-                            requestedTeamsRef.current.delete(requestKey);
+                    } catch (error) {
+                        if (
+                            error instanceof Error &&
+                            error.name === "AbortError"
+                        ) {
+                            break;
                         }
-                    })
-                );
+
+                        console.error(
+                            `Failed to update ${team.name}:`,
+                            error
+                        );
+
+                        requestedTeamsRef.current.delete(requestKey);
+                    }
+                }
 
             } catch (error) {
-                console.error("Failed to refresh visible team records:", error);
+                if (
+                    error instanceof Error &&
+                    error.name !== "AbortError"
+                ) {
+                    console.error(
+                        "Failed to refresh visible team records:",
+                        error
+                    );
+                }
             }
         }
 
         refreshVisibleTeams();
 
+        return () => {
+            cancelled = true;
+            controller.abort();
+        };
+
     }, [visibleTeamKey]);
+
 
     useEffect(() => {
         if (loading) return;

@@ -620,7 +620,7 @@ export default function TeamPage({ params }: Props) {
                         <div className="min-w-0 flex-1">
                             <Link
                                 href={`/${league}`}
-                                className="link mb-1 block w-fit font-medium text-zinc-400"
+                                className="link block w-fit font-medium text-zinc-400 leading-none"
                             >
                                 {leagues.find((item) => item.id === league)?.name ?? league}
                             </Link>
