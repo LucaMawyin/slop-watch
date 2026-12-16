@@ -30,7 +30,7 @@ footer a {
     }
 }
 
-a:active {
+a:not(nav a):active {
     color: rgb(37 99 235) !important;
 }
 
