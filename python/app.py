@@ -1295,7 +1295,7 @@ def warm_cache(version: int):
             time.perf_counter() - task_start
         ), last_error
 
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    with ThreadPoolExecutor(max_workers=2) as executor:
 
         tasks = {}
 
