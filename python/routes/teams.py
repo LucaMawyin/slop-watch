@@ -42,6 +42,15 @@ from services.teams import (
 
 def teams(request: Request):
 
+    start = time.perf_counter()
+
+    def log(stage):
+        print(
+            f"[TEAMS TIMING] {stage}: "
+            f"{time.perf_counter() - start:.2f}s",
+            flush=True,
+        )
+
     league = request.query_params.get("league")
 
     if not league:
@@ -67,24 +76,32 @@ def teams(request: Request):
     )
 
     cached = get_cached(cache_key)
+    log("Cache lookup")
 
     if cached is not None:
+        log("Cache hit")
         return cached_response(cached)
 
     raw_path, processed_path = get_dataset_paths(
         league,
         request.state.dataset_slot,
     )
+    log("Dataset paths")
 
     result = get_teams(
         league,
         raw_path=raw_path,
         processed_path=processed_path,
     )
+    log("get_teams completed")
 
     cache_result(request, cache_key, result)
+    log("Cache write")
 
-    return cached_response(result)
+    response = cached_response(result)
+    log("Response serialization")
+
+    return response
 
 
 async def team(league: str, team_slug: str, request: Request):
