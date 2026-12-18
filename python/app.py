@@ -66,7 +66,7 @@ router = APIRouter(prefix="/slop-watch")
 
 PREDICTION_SEMAPHORE = asyncio.Semaphore(4)
 
-PREDICTION_WORKERS = 3
+PREDICTION_WORKERS = 2
 APP_WORKERS = 1
 
 for _ in range(PREDICTION_WORKERS):
