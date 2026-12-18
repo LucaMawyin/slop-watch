@@ -58,9 +58,9 @@ function GameHeader(props: {
                 />
             )}
 
-            {props.game.season_type === 1 && (
-                <div className="my-1 text-xs text-zinc-500 tracking-wide">
-                    PRESEASON
+            {(props.game.season_type === 1 || props.game.season_type === 3) && (
+                <div className="text-xs text-zinc-500 tracking-wide">
+                    {props.game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
                 </div>
             )}
 
@@ -367,7 +367,29 @@ export default function TeamPage({ params }: Props) {
                     const refreshedData: Team = await refreshResponse.json();
 
                     if (!controller.signal.aborted) {
-                        setTeam(refreshedData);
+                        setTeam((current) => {
+                            if (!current) return refreshedData;
+
+                            return {
+                                ...refreshedData,
+                                upcoming_games: refreshedData.upcoming_games.map((refreshedGame) => {
+                                    const existingGame = current.upcoming_games.find(
+                                        (game) =>
+                                            String(game.game_id) === String(refreshedGame.game_id)
+                                    );
+
+                                    if (!existingGame) return refreshedGame;
+
+                                    return {
+                                        ...refreshedGame,
+                                        phase_detail:
+                                            refreshedGame.phase_detail ?? existingGame.phase_detail,
+                                        phase_remaining:
+                                            refreshedGame.phase_remaining ?? existingGame.phase_remaining,
+                                    };
+                                }),
+                            };
+                        });
                     }
 
                 } catch (error) {

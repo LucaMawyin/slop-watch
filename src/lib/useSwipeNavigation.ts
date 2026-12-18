@@ -27,6 +27,7 @@ export default function useSwipeNavigation({
     const lastX = useRef(0);
     const lastTime = useRef(0);
     const velocity = useRef(0);
+    const multiTouch = useRef(false);
 
     const gesture = useRef<"pending" | "horizontal" | "vertical">("pending");
     const isNavigating = useRef(false);
@@ -69,6 +70,7 @@ export default function useSwipeNavigation({
         touchStartY.current = null;
         gesture.current = "pending";
         velocity.current = 0;
+        multiTouch.current = false;
     }, []);
 
     const resetTrackOffset = () => {
@@ -182,7 +184,15 @@ export default function useSwipeNavigation({
     );
 
     const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+        if (e.touches.length !== 1) {
+            multiTouch.current = true;
+            resetGesture();
+            return;
+        }
+
         if (isNavigating.current || transitioning) return;
+
+        multiTouch.current = false;
 
         const touch = e.touches[0];
 
@@ -197,7 +207,22 @@ export default function useSwipeNavigation({
     };
 
     const handleTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+        if (e.touches.length !== 1) {
+            multiTouch.current = true;
+            resetTrackOffset();
+
+            if (gesture.current === "horizontal") {
+                onSwipeProgress?.(0, true);
+                setDragging(false);
+                setOffset(0);
+            }
+
+            resetGesture();
+            return;
+        }
+
         if (
+            multiTouch.current ||
             touchStartX.current === null ||
             touchStartY.current === null
         ) {
@@ -227,7 +252,6 @@ export default function useSwipeNavigation({
 
         if (gesture.current !== "horizontal") return;
 
-        // Update container height continuously while dragging.
         const width = e.currentTarget.clientWidth;
 
         if (width > 0) {
@@ -260,6 +284,18 @@ export default function useSwipeNavigation({
     };
 
     const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+
+        if (multiTouch.current || e.touches.length > 0) {
+            resetTrackOffset();
+            resetGesture();
+
+            onSwipeProgress?.(0, true);
+
+            setDragging(false);
+            setOffset(0);
+            return;
+        }
+
         if (touchStartX.current === null) return;
 
         const touch = e.changedTouches[0];
@@ -317,7 +353,6 @@ export default function useSwipeNavigation({
         resetTrackOffset();
         resetGesture();
 
-        // Animate height back to the current panel.
         onSwipeProgress?.(0, true);
 
         setDragging(false);

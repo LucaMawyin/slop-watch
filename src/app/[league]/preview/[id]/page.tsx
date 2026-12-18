@@ -408,9 +408,9 @@ export default function PreviewPage({ params }: Props) {
                         mt-6 
                     ">
 
-                        {game.season_type === 1 && (
-                            <div className="mb-1 text-xs text-zinc-500 tracking-wide">
-                                PRESEASON
+                        {(game.season_type === 1 || game.season_type === 3) && (
+                            <div className="text-xs text-zinc-500 tracking-wide">
+                                {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
                             </div>
                         )}
 
@@ -913,6 +913,12 @@ export default function PreviewPage({ params }: Props) {
                                                 "
                                             >
                                                 <div>
+                                                    {(game.season_type === 1 || game.season_type === 3) && (
+                                                        <div className="text-xs mb-2 text-zinc-500 tracking-wide">
+                                                            {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
+                                                        </div>
+                                                    )}
+
                                                     <div className="text-xs mb-1 text-zinc-500">
                                                         {new Date(recent_game.date).toLocaleDateString([], {
                                                             weekday: "short",
@@ -921,6 +927,7 @@ export default function PreviewPage({ params }: Props) {
                                                             year: "numeric",
                                                         })}
                                                     </div>
+
                                                     <div className="text-sm flex flex-row items-center gap-2">
                                                         <span
                                                             className={
@@ -1062,6 +1069,11 @@ export default function PreviewPage({ params }: Props) {
                                                 "
                                             >
                                                 <div>
+                                                    {(game.season_type === 1 || game.season_type === 3) && (
+                                                        <div className="text-xs mb-2 text-zinc-500 tracking-wide">
+                                                            {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
+                                                        </div>
+                                                    )}
                                                     <div className="text-xs mb-1 text-zinc-500">
                                                         {new Date(recent_game.date).toLocaleDateString([], {
                                                             weekday: "short",
