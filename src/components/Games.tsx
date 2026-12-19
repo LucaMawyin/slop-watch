@@ -1378,7 +1378,7 @@ function GamesContent() {
                         sm:[--date-tile-width:calc((100vw-7rem)/5)]
                         lg:[--date-tile-width:calc((100vw-9rem)/7)]
                     "
-                    style={{ touchAction: "pan-y" }}
+                    style={{ touchAction: "auto" }}
                     {...swipeHandlers}
                 >
 
@@ -1626,7 +1626,7 @@ function GamesContent() {
             <div
                 ref={swipeContainerRef}
                 className="relative"
-                style={{ touchAction: "pan-y" }}
+                style={{ touchAction: "auto" }}
                 {...swipeHandlers}
             >
                 <div
