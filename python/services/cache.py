@@ -510,7 +510,11 @@ def warm_cache(version: int):
 
     def log(message):
         elapsed = time.perf_counter() - warm_start
-        print(f"[WARM +{elapsed:.2f}s] {message}", flush=True)
+        print(
+            f"[WARM +{elapsed:.2f}s] {message}"
+            f"\n\n{'-' * 65}\n",
+            flush=True
+        )
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
     start = (today - timedelta(days=60)).isoformat()
@@ -779,7 +783,8 @@ def warm_cache(version: int):
         slug = slugify(team_name)
 
         print(
-            f"[WARM REQUEST START] TEAM {league} / {team_name}",
+            f"[WARM REQUEST START] TEAM {league} / {team_name}"
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -808,7 +813,8 @@ def warm_cache(version: int):
         game_id, league, game_date = game_data
 
         print(
-            f"[WARM REQUEST START] GAME {league} / {game_id}",
+            f"[WARM REQUEST START] GAME {league} / {game_id}"
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -838,7 +844,8 @@ def warm_cache(version: int):
         f"[WARM] Starting detail cache warming: "
         f"{len(teams_to_warm)} teams, "
         f"{len(games_to_warm)} games, "
-        f"{total_tasks} total requests",
+        f"{total_tasks} total requests"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -856,7 +863,8 @@ def warm_cache(version: int):
                 print(
                     f"[WARM {task_number}/{total_tasks}] SUCCESS "
                     f"{task_type}: {result} "
-                    f"(attempt {attempt}/{max_attempts}, {elapsed:.2f}s)",
+                    f"(attempt {attempt}/{max_attempts}, {elapsed:.2f}s)"
+                    f"\n\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -870,7 +878,8 @@ def warm_cache(version: int):
                     f"[WARM {task_number}/{total_tasks}] FAILED "
                     f"{task_type}: {task_data} "
                     f"(attempt {attempt}/{max_attempts}, {elapsed:.2f}s) "
-                    f"- {last_error}",
+                    f"- {last_error}"
+                    f"\n\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -879,7 +888,8 @@ def warm_cache(version: int):
 
                     print(
                         f"[WARM {task_number}/{total_tasks}] "
-                        f"Retrying in {delay}s...",
+                        f"Retrying in {delay}s..."
+                        f"\n\n{'-' * 65}\n",
                         flush=True,
                     )
 
@@ -949,7 +959,8 @@ def warm_cache(version: int):
                     f"[WARM] PROGRESS {completed}/{total_tasks} "
                     f"| Teams: {completed_teams}/{len(teams_to_warm)} "
                     f"| Games: {completed_games}/{len(games_to_warm)} "
-                    f"| Elapsed: {time.perf_counter() - warm_start:.1f}s",
+                    f"| Elapsed: {time.perf_counter() - warm_start:.1f}s"
+                    f"\n\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -957,7 +968,8 @@ def warm_cache(version: int):
                 success = False
 
                 print(
-                    f"[WARM] UNEXPECTED ERROR {task_type}: {e}",
+                    f"[WARM] UNEXPECTED ERROR {task_type}: {e}"
+                    f"\n\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -965,18 +977,31 @@ def warm_cache(version: int):
         f"[WARM] Detail cache warming finished: "
         f"{completed_teams}/{len(teams_to_warm)} teams, "
         f"{completed_games}/{len(games_to_warm)} games "
-        f"in {time.perf_counter() - warm_start:.2f}s",
+        f"in {time.perf_counter() - warm_start:.2f}s"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
     if failure_reasons:
-        print("[WARM] FAILED SUMMARY:", flush=True)
+        print(
+            f"[WARM] FAILED SUMMARY:",
+            f"\n\n{'-' * 65}\n",
+            flush=True
+        )
 
         for reason in failure_reasons:
-            print(f"[WARM] FAILURE: {reason}", flush=True)
+            print(
+                f"[WARM] FAILURE: {reason}"
+                f"\n\n{'-' * 65}\n",
+                flush=True
+            )
 
     else:
-        print("[WARM] ALL CACHE WARMING STEPS PASSED", flush=True)
+        print(
+            f"[WARM] ALL CACHE WARMING STEPS PASSED"
+            f"\n\n{'-' * 65}\n",
+            flush=True
+        )
 
     if success:
         update_metadata(

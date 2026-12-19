@@ -12,7 +12,8 @@ def version():
     model_versions = get_model_versions(active_version)
 
     print(
-        f"VERSION REQUEST: Active version = {active_version}",
+        f"VERSION REQUEST: Active version = {active_version}"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 

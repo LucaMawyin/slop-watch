@@ -142,7 +142,6 @@ export default function GamesSkeleton({
                     {/* Buttons */}
                     <div className="space-y-4">
                         <div className="h-10 w-full rounded-lg bg-zinc-800 skeleton-glow" />
-                        <div className="h-10 w-full rounded-lg bg-zinc-800 skeleton-glow" />
                     </div>
                 </div>
             ))}

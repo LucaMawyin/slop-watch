@@ -31,7 +31,9 @@ const getVisibleCount = (grid: HTMLDivElement) => {
         .gridTemplateColumns
         .split(" ").length;
 
-    return columns * 2;
+    const rows = columns === 1 ? 4 : 2;
+
+    return columns * rows;
 };
 
 export default function SportTeams({
@@ -728,7 +730,7 @@ export default function SportTeams({
                                                 setVisibleCounts((prev) => ({
                                                     ...prev,
                                                     [league]: Math.min(
-                                                        (prev[league] ?? 0) + getVisibleCount(grid) * 2,
+                                                        (prev[league] ?? 0) + getVisibleCount(grid) * 1.5,
                                                         total
                                                     ),
                                                 }));

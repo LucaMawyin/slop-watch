@@ -177,7 +177,8 @@ async def games(request: Request):
     print(
         f"[GAMES TIMING] Initial cache lookup: "
         f"{time.perf_counter() - start_time:.4f}s | "
-        f"Keys: {len(cache_keys)}",
+        f"Keys: {len(cache_keys)}"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -208,7 +209,8 @@ async def games(request: Request):
 
     print(
         f"[GAMES TIMING] League processing: "
-        f"{time.perf_counter() - start_time:.4f}s",
+        f"{time.perf_counter() - start_time:.4f}s"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -285,7 +287,8 @@ async def games(request: Request):
     print(
         f"[GAMES TIMING] Filtering and DataFrame: "
         f"{time.perf_counter() - start_time:.4f}s | "
-        f"Games: {len(result)}",
+        f"Games: {len(result)}"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -330,7 +333,8 @@ async def games(request: Request):
     print(
         f"[GAMES TIMING] Live-score lookup: "
         f"{time.perf_counter() - start_time:.4f}s | "
-        f"Keys: {len(score_keys)}",
+        f"Keys: {len(score_keys)}"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -746,12 +750,6 @@ async def game_score(game_id: str, request: Request):
     # ---------------------------------
 
     cached_score = get_cached(score_cache_key)
-
-    if league == "pwhl":
-        print(
-            f"PWHL REDIS DEBUG {game_id}: {cached_score}",
-            flush=True,
-        )
 
     if cached_score is not None:
 
@@ -1302,14 +1300,16 @@ async def game_score(game_id: str, request: Request):
                 except Exception as exc:
                     print(
                         f"[TEAM CACHE] FAILED to refresh "
-                        f"{league} / {team_name}: {repr(exc)}",
+                        f"{league} / {team_name}: {repr(exc)}"
+                        f"\n\n{'-' * 65}\n",
                         flush=True,
                     )
 
         else:
             print(
                 "[TEAM CACHE] Missing NEXT_PUBLIC_API_URL or "
-                "CACHE_WARM_KEY. Skipping team refresh.",
+                "CACHE_WARM_KEY. Skipping team refresh."
+                f"\n\n{'-' * 65}\n",
                 flush=True,
             )
 

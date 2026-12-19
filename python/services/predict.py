@@ -251,7 +251,8 @@ def predict(
             )
 
         print(
-            f"{league.upper()} model version: {artifact['version']}",
+            f"{league.upper()} model version: {artifact['version']}\n"
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -368,7 +369,8 @@ def prediction_worker():
                     f"[PREDICTION QUEUE] STARTING | "
                     f"Priority: {priority} | "
                     f"Sequence: {sequence} | "
-                    f"League: {kwargs.get('league')}",
+                    f"League: {kwargs.get('league')}"
+                    f"\n\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -383,7 +385,8 @@ def prediction_worker():
                     print(
                         f"[PREDICTION QUEUE] EXECUTING | "
                         f"Priority: {priority} | "
-                        f"Sequence: {sequence}",
+                        f"Sequence: {sequence}"
+                        f"\n\n{'-' * 65}\n",
                         flush=True,
                     )
 
@@ -395,7 +398,8 @@ def prediction_worker():
                         f"[PREDICTION QUEUE] FINISHED | "
                         f"Priority: {priority} | "
                         f"Sequence: {sequence} | "
-                        f"Time: {elapsed:.2f}s",
+                        f"Time: {elapsed:.2f}s"
+                        f"\n\n{'-' * 65}\n",
                         flush=True,
                     )
 
@@ -425,7 +429,8 @@ async def run_prediction(priority, **kwargs):
 
     print(
         f"[PREDICTION SUBMITTED] Priority: {priority} | "
-        f"League: {kwargs.get('league')}",
+        f"League: {kwargs.get('league')}"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 

@@ -205,9 +205,8 @@ export default function FeaturedGameCard({
                             onClick={(e) => e.stopPropagation()}
                             className="
                                 min-w-0
-                                w-full
+                                max-w-full
                                 flex
-                                flex-1
                                 flex-col
                                 items-center
                                 justify-center
@@ -270,9 +269,8 @@ export default function FeaturedGameCard({
                             onClick={(e) => e.stopPropagation()}
                             className="
                                 min-w-0
-                                w-full
+                                max-w-full
                                 flex
-                                flex-1
                                 flex-col
                                 items-center
                                 justify-center
@@ -429,14 +427,14 @@ export default function FeaturedGameCard({
             </div>
 
             {/* Actions */}
-            <div className="space-y-4">
+            <div className="flex flex-row gap-2">
                 <Link
                     href={gameUrl}
                     onClick={(e) => e.stopPropagation()}
                     target="_blank"
                     className="
                         block
-                        w-full
+                        flex-1
                         rounded-lg
                         bg-zinc-200
                         px-4
@@ -452,13 +450,15 @@ export default function FeaturedGameCard({
                     View Game
                 </Link>
 
-                    {game.actual_slop == null &&
-                        new Date(game.date).getTime() > now && (
-                        <div onClick={(e) => e.stopPropagation()}>
-                            <AddToCalendar game={game} />
-                        </div>
-                    )
-                }
+                {(game.actual_slop == null && new Date(game.date).getTime() > now) && (
+
+                    <div 
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-1/2"
+                    >
+                        <AddToCalendar game={game} />
+                    </div>
+                )}
             </div>
         </div>
     );

@@ -32,6 +32,10 @@ export function addToICS(game: Game) {
             game.slop_percentile != null
                 ? `${(game.slop_percentile * 100).toFixed(1)}%`
                 : "N/A"
+        }\nWatchability: ${
+            game.watchability_percentile != null
+                ? `${(game.watchability_percentile * 100).toFixed(1)}%`
+                : "N/A"
         }`,
         "END:VEVENT",
         "END:VCALENDAR",
@@ -64,6 +68,10 @@ export function addToGoogleCalendar(game: Game) {
             game.slop_percentile != null
                 ? `${(game.slop_percentile * 100).toFixed(1)}%`
                 : "N/A"
+        }\nWatchability: ${
+            game.watchability_percentile != null
+                ? `${(game.watchability_percentile * 100).toFixed(1)}%`
+                : "N/A"
         }`,
     });
 
@@ -79,7 +87,16 @@ export function addToOutlook(game: Game) {
 
     const params = new URLSearchParams({
         subject: `${game.away_name} @ ${game.home_name}`,
-        body: `Slop Score: ${(game.predicted_slop * 100).toFixed(1)}%`,
+        body: `Slop Score: ${
+                game.slop_percentile != null
+                    ? `${(game.slop_percentile * 100).toFixed(1)}%`
+                    : "N/A"
+            }\n
+            Watchability: ${
+            game.watchability_percentile != null
+                ? `${(game.watchability_percentile * 100).toFixed(1)}%`
+                : "N/A"
+        }`,
         location: game.venue_full_name,
         startdt: start.toISOString(),
         enddt: end.toISOString(),

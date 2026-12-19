@@ -22,6 +22,10 @@ export default function AddToCalendar({ game }: Props) {
                     setOpen(true);
                 }}
                 className="
+                    flex
+                    items-center
+                    justify-center
+                    text-nowrap
                     w-full
                     rounded-lg
                     border
@@ -34,6 +38,7 @@ export default function AddToCalendar({ game }: Props) {
                     text-zinc-200
                     transition
                     hover:bg-zinc-700
+                    overflow-hidden
                 "
             >
                 Add to Calendar

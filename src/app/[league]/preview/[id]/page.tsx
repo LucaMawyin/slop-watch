@@ -833,15 +833,28 @@ export default function PreviewPage({ params }: Props) {
                         Last 5 Games
                     </h2>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="
+                        flex
+                        flex-col
+                        sm:flex-row
+                        gap-4
+                    ">
 
                         {/* HOME RECENT */}
-                        <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-5">
+                        <div className="
+                            rounded-xl 
+                            border 
+                            border-zinc-800 
+                            bg-zinc-900 
+                            p-5
+                            w-full
+                            min-w-0
+                        ">
 
                             <Link
                                 href={`/${league}/teams/${slugify(game.home_name)}?id=${game.home_id}`}
                                 target="_blank"
-                                className="flex items-center gap-2 link"
+                                className="flex items-center gap-2 link w-fit"
                             >
                                 <TeamLogo
                                     league={game.league}
@@ -940,7 +953,7 @@ export default function PreviewPage({ params }: Props) {
                                                         >
                                                             {won ? "W" : tie ? "T" : "L"}
                                                         </span>
-                                                        <span>
+                                                        <span className="text-nowrap">
                                                             {teamScore} - {opponentScore}
                                                         </span>
                                                         
@@ -952,7 +965,12 @@ export default function PreviewPage({ params }: Props) {
                                                     </div>
                                                 </div>
 
-                                                <div className="flex gap-4 text-sm font-semibold">
+                                                <div className="
+                                                    flex 
+                                                    gap-4 
+                                                    text-sm 
+                                                    font-semibold
+                                                ">
                                                     <div
                                                         className="text-center"
                                                         style={{
@@ -993,11 +1011,19 @@ export default function PreviewPage({ params }: Props) {
                         </div>
 
                         {/* AWAY RECENT */}
-                        <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-5">
+                        <div className="
+                            rounded-xl 
+                            border 
+                            border-zinc-800 
+                            bg-zinc-900 
+                            p-5
+                            w-full
+                            min-w-0
+                        ">
                             <Link
                                 href={`/${league}/teams/${slugify(game.away_name)}?id=${game.away_id}`}
                                 target="_blank"
-                                className="flex items-center gap-2 link"
+                                className="flex items-center gap-2 link w-fit"
                             >
                                 <TeamLogo
                                     league={game.league}
@@ -1094,7 +1120,7 @@ export default function PreviewPage({ params }: Props) {
                                                         >
                                                             {won ? "W" : tie ? "T" : "L"}
                                                         </span>
-                                                        <span>
+                                                        <span className="text-nowrap">
                                                             {teamScore} - {opponentScore}
                                                         </span>
                                                         

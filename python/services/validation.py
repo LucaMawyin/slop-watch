@@ -11,7 +11,8 @@ def validate_games_against_processed(all_games, slot="primary"):
 
     print(
         f"[VALIDATION] STARTING | Slot: {slot} | "
-        f"Games received: {len(all_games)}",
+        f"Games received: {len(all_games)}"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -39,7 +40,8 @@ def validate_games_against_processed(all_games, slot="primary"):
             f"[VALIDATION] {league.upper()} | "
             f"Total games: {len(all_league_games)} | "
             f"Completed: {len(league_games)} | "
-            f"Skipped (not completed): {skipped}",
+            f"Skipped (not completed): {skipped}"
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -51,7 +53,8 @@ def validate_games_against_processed(all_games, slot="primary"):
 
             print(
                 f"[VALIDATION] {league.upper()} | "
-                f"Loading: {processed_path}",
+                f"Loading: {processed_path}"
+                f"\n\n{'-' * 65}\n",
                 flush=True,
             )
 
@@ -170,7 +173,8 @@ def validate_games_against_processed(all_games, slot="primary"):
                 f"Matched IDs: {checked} | "
                 f"Missing: {missing} | "
                 f"Date mismatches: {date_mismatches} | "
-                f"Team mismatches: {team_mismatches}",
+                f"Team mismatches: {team_mismatches}"
+                f"\n\n{'-' * 65}\n",
                 flush=True,
             )
 
@@ -191,27 +195,31 @@ def validate_games_against_processed(all_games, slot="primary"):
         f"Missing: {total_missing} | "
         f"Date mismatches: {total_date_mismatches} | "
         f"Team mismatches: {total_team_mismatches} | "
-        f"Errors: {len(errors)}",
+        f"Errors: {len(errors)}"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 
     if errors:
 
         print(
-            f"[VALIDATION] FAILED: {len(errors)} discrepancies",
+            f"[VALIDATION] FAILED: {len(errors)} discrepancies"
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
 
         for error in errors:
             print(
-                f"[VALIDATION ERROR] {error}",
+                f"[VALIDATION ERROR] {error}"
+                f"\n\n{'-' * 65}\n",
                 flush=True,
             )
 
         return False
 
     print(
-        "[VALIDATION] PASSED: All predicted games match processed CSV",
+        "[VALIDATION] PASSED: All predicted games match processed CSV"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 

@@ -149,7 +149,8 @@ async def team(league: str, team_slug: str, request: Request):
 
     if refresh:
         print(
-            f"TEAM REFRESH: Rebuilding {league} / {team_slug}",
+            f"TEAM REFRESH: Rebuilding {league} / {team_slug}"
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
     else:
@@ -239,7 +240,8 @@ async def team(league: str, team_slug: str, request: Request):
 
     except InterruptedError:
         print(
-            f"TEAM REFRESH CANCELLED: {league} / {team_slug}",
+            f"TEAM REFRESH CANCELLED: {league} / {team_slug}"
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -271,7 +273,8 @@ async def team(league: str, team_slug: str, request: Request):
 
             print(
                 f"TEAM REFRESH: No changes detected for "
-                f"{league} / {team_slug}",
+                f"{league} / {team_slug}"
+                f"\n\n{'-' * 65}\n",
                 flush=True,
             )
 
@@ -280,7 +283,8 @@ async def team(league: str, team_slug: str, request: Request):
 
         print(
             f"TEAM REFRESH: Changes detected for "
-            f"{league} / {team_slug}. Updating cache.",
+            f"{league} / {team_slug}. Updating cache."
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -288,7 +292,8 @@ async def team(league: str, team_slug: str, request: Request):
     if is_team_refresh_cancelled(team_refresh_generation):
         print(
             f"TEAM REFRESH CANCELLED BEFORE CACHE: "
-            f"{league} / {team_slug}",
+            f"{league} / {team_slug}"
+            f"\n\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -316,7 +321,8 @@ async def cancel_team_refresh():
 
     print(
         f"[TEAM REFRESH] CANCELLATION REQUESTED | "
-        f"Generation: {generation}",
+        f"Generation: {generation}"
+        f"\n\n{'-' * 65}\n",
         flush=True,
     )
 

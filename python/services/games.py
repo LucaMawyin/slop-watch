@@ -1583,14 +1583,8 @@ async def process_league_games(
                 f"League: {current_league} | "
                 f"Requested dates: {len(dates)} | "
                 f"Initially missing: {len(missing_dates)} | "
-                f"Still missing: {len(still_missing)}",
-                flush=True,
-            )
-
-            print(
-                f"[GAMES PREDICTION DATES] "
-                f"League: {current_league} | "
-                f"Dates: {still_missing}",
+                f"Still missing: {len(still_missing)}"
+                f"\n\n{'-' * 65}\n",
                 flush=True,
             )
 
