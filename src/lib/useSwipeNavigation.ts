@@ -70,7 +70,6 @@ export default function useSwipeNavigation({
         touchStartY.current = null;
         gesture.current = "pending";
         velocity.current = 0;
-        multiTouch.current = false;
     }, []);
 
     const resetTrackOffset = () => {
@@ -186,13 +185,16 @@ export default function useSwipeNavigation({
     const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
         if (e.touches.length !== 1) {
             multiTouch.current = true;
+            resetTrackOffset();
             resetGesture();
+            setDragging(false);
+            setOffset(0);
             return;
         }
 
-        if (isNavigating.current || transitioning) return;
-
-        multiTouch.current = false;
+        if (multiTouch.current || isNavigating.current || transitioning) {
+            return;
+        }
 
         const touch = e.touches[0];
 
@@ -207,17 +209,13 @@ export default function useSwipeNavigation({
     };
 
     const handleTouchMove = (e: React.TouchEvent<HTMLElement>) => {
-        if (e.touches.length !== 1) {
+
+        if (e.touches.length !== 1 || multiTouch.current) {
             multiTouch.current = true;
             resetTrackOffset();
-
-            if (gesture.current === "horizontal") {
-                onSwipeProgress?.(0, true);
-                setDragging(false);
-                setOffset(0);
-            }
-
             resetGesture();
+            setDragging(false);
+            setOffset(0);
             return;
         }
 
@@ -285,14 +283,13 @@ export default function useSwipeNavigation({
 
     const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
 
-        if (multiTouch.current || e.touches.length > 0) {
+        if (multiTouch.current) {
+            if (e.touches.length === 0) {
+                multiTouch.current = false;
+            }
+
             resetTrackOffset();
             resetGesture();
-
-            onSwipeProgress?.(0, true);
-
-            setDragging(false);
-            setOffset(0);
             return;
         }
 
@@ -353,8 +350,9 @@ export default function useSwipeNavigation({
         resetTrackOffset();
         resetGesture();
 
-        onSwipeProgress?.(0, true);
+        multiTouch.current = e.touches.length > 0;
 
+        onSwipeProgress?.(0, true);
         setDragging(false);
         setOffset(0);
     };
