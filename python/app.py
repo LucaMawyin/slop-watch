@@ -1,3 +1,4 @@
+import os
 from dotenv import load_dotenv
 from pathlib import Path
 import asyncio
@@ -66,8 +67,8 @@ router = APIRouter(prefix="/slop-watch")
 
 PREDICTION_SEMAPHORE = asyncio.Semaphore(4)
 
-PREDICTION_WORKERS = 2
-APP_WORKERS = 1
+PREDICTION_WORKERS = int(os.environ.get("PREDICTION_WORKERS"))
+APP_WORKERS = int(os.environ.get("APP_WORKERS"))
 
 for _ in range(PREDICTION_WORKERS):
     Thread(

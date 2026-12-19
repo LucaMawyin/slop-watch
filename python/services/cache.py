@@ -50,9 +50,14 @@ cache = redis.Redis(connection_pool=redis_pool)
 MODEL_VERSIONS_CACHE = {}
 MODEL_VERSIONS_LOCK = threading.Lock()
 MODEL_VERSIONS_CACHE_MAX = 128
-WARM_CACHE_DAYS=60
-WARM_CACHE_PREVIEW_DAYS=30
-WARM_CACHE_WORKERS = 1
+
+WARM_CACHE_DAYS_START=60
+WARM_CACHE_DAYS_END=365
+
+WARM_CACHE_PREVIEW_DAYS_START=120
+WARM_CACHE_PREVIEW_DAYS_END=30
+
+WARM_CACHE_WORKERS = int(os.environ.get("WARM_CACHE_WORKERS"))
 
 def debug_redis_connection():
     try:
@@ -517,12 +522,12 @@ def warm_cache(version: int):
         )
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
-    start = (today - timedelta(days=60)).isoformat()
-    end = (today + timedelta(days=90)).isoformat()
+    start = (today - timedelta(days=WARM_CACHE_DAYS_START)).isoformat()
+    end = (today + timedelta(days=WARM_CACHE_DAYS_END)).isoformat()
 
     # Only get first week of game previews either way
-    preview_start = (today - timedelta(days=30)).isoformat()
-    preview_end = (today + timedelta(days=60)).isoformat()
+    preview_start = (today - timedelta(days=WARM_CACHE_PREVIEW_DAYS_START)).isoformat()
+    preview_end = (today + timedelta(days=WARM_CACHE_DAYS_END)).isoformat()
 
     # ---------------------------------
     # WARM ALL GAMES
