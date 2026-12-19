@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { ReactNode, useMemo } from "react";
 import type { Game } from "@/lib/types";
 import Link from "next/link";
 import { getLocalDate } from "@/lib/getLocalDate";
@@ -9,6 +9,15 @@ import { leagues } from "@/lib/leagues";
 interface HomeStatsProps {
     games: Game[];
     now: number;
+}
+
+interface StatCard {
+    label: string;
+    value: ReactNode;
+    description: string;
+    color: string;
+    href?: string;
+    target?: string;
 }
 
 export default function HomeStats({ games, now }: HomeStatsProps) {
@@ -90,6 +99,10 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
             );
         });
 
+        const completedGames = todaysGames.filter(
+            (game) => game.actual_slop != null
+        );
+
         return {
             todayCount: todaysGames.length,
             highestSlop,
@@ -97,14 +110,32 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
             mostWatchable,
             mostWatchableLeague,
             liveCount: liveGames.length,
+            completedGames,
         };
     }, [games, now]);
 
-    const cards = [
+    const cards: StatCard[] = [
         {
-            label: "Games Today",
-            value: stats.todayCount,
-            description: "Scheduled matchups",
+            label: "Live Games",
+            value: (
+                <>
+                    <span>{stats.liveCount}</span>
+                    <span className="text-sm text-zinc-400"> / {stats.todayCount}</span>
+                </>
+            ),
+            description: "Currently in progress",
+            color: "text-sky-400!",
+            href: "/games",
+        },
+        {
+            label: "Completed Games",
+            value: (
+                <>
+                    <span>{stats.completedGames.length}</span>
+                    <span className="text-sm text-zinc-400"> / {stats.todayCount}</span>
+                </>
+            ),
+            description: "Completed matchups",
             color: "text-white!",
             href: "/games",
         },
@@ -136,13 +167,6 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
                 : undefined,
             target: "_blank",
         },
-        {
-            label: "Live Games",
-            value: stats.liveCount,
-            description: "Currently in progress",
-            color: "text-sky-400!",
-            href: "/games",
-        },
     ];
 
     return (
@@ -156,7 +180,7 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
                 text-white
                 sm:text-3xl
             ">
-                Today&apos;s Slop Report
+                Today's Slop Report
             </h2>
 
 
