@@ -514,7 +514,7 @@ def warm_cache(version: int):
 
     today = datetime.now(ZoneInfo("America/Toronto")).date()
     start = (today - timedelta(days=60)).isoformat()
-    end = (today + timedelta(days=120)).isoformat()
+    end = (today + timedelta(days=90)).isoformat()
 
     # Only get first week of game previews either way
     preview_start = (today - timedelta(days=30)).isoformat()
