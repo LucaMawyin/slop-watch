@@ -1,12 +1,25 @@
 import os
 from dotenv import load_dotenv
 from pathlib import Path
+
+# ---------------------------------
+# ENVIRONMENT
+# ---------------------------------
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
+load_dotenv(ROOT_DIR / ".env.local")
+
+
+# ---------------------------------
+# IMPORTS
+# ---------------------------------
+
 import asyncio
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import APIRouter
 from threading import Thread
-
 
 from services.predict import (
     prediction_worker,
@@ -53,10 +66,6 @@ from routes.teams import (
 # ---------------------------------
 # BASE SETUP
 # ---------------------------------
-
-ROOT_DIR = Path(__file__).resolve().parent.parent
-
-load_dotenv(ROOT_DIR / ".env.local")
 
 app = FastAPI()
 router = APIRouter(prefix="/slop-watch")
