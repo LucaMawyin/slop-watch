@@ -527,7 +527,7 @@ def warm_cache(version: int):
 
     # Only get first week of game previews either way
     preview_start = (today - timedelta(days=WARM_CACHE_PREVIEW_DAYS_START)).isoformat()
-    preview_end = (today + timedelta(days=WARM_CACHE_DAYS_END)).isoformat()
+    preview_end = (today + timedelta(days=WARM_CACHE_PREVIEW_DAYS_END)).isoformat()
 
     # ---------------------------------
     # WARM ALL GAMES
