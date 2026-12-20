@@ -31,7 +31,8 @@ export const getStatusBadge = (
 
     const isBreak =
         game.game_phase === GAME_PHASES.INTERMISSION ||
-        game.game_phase === GAME_PHASES.HALFTIME;
+        game.game_phase === GAME_PHASES.HALFTIME ||
+        game.phase_remaining === 0;
 
     let label: string | null = null;
 
@@ -77,9 +78,11 @@ export const getStatusBadge = (
                         break;
 
                     default:
-                        label = phaseDetail
-                            ? `${phaseDetail.toUpperCase()}`
-                            : "LIVE";
+                        label = game.phase_remaining === 0
+                            ? "INTERMISSION"
+                            : phaseDetail
+                                ? phaseDetail.toUpperCase()
+                                : "LIVE";
                         break;
                 }
 
