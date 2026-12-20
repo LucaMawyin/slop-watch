@@ -208,6 +208,7 @@ export default function FeaturedGameCard({
                                 max-w-full
                                 flex
                                 flex-col
+                                flex-1
                                 items-center
                                 justify-center
                                 gap-1
@@ -272,6 +273,7 @@ export default function FeaturedGameCard({
                                 max-w-full
                                 flex
                                 flex-col
+                                flex-1
                                 items-center
                                 justify-center
                                 gap-1
