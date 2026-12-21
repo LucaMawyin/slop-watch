@@ -442,61 +442,10 @@ def persist_completed_games_batch(
 
             matches = raw_ids == game_id
 
-            # ---------------------------------
-            # INSERT GAME IF MISSING
-            # ---------------------------------
-
             if not matches.any():
-
-                game_data = game.get("game_data")
-
-                if not isinstance(game_data, dict) or not game_data:
-                    raise ValueError(
-                        f"Game {game_id} not found in {league} raw dataset "
-                        "and no game metadata was provided for insertion"
-                    )
-
-                print(
-                    f"[BATCH PERSISTENCE] Inserting missing game "
-                    f"{game_id} into {league} raw dataset",
-                    flush=True,
+                raise ValueError(
+                    f"Game {game_id} not found in {league} raw dataset"
                 )
-
-                new_game = pd.DataFrame([game_data])
-
-                # Preserve existing raw CSV schema
-                new_game = new_game.reindex(columns=raw.columns)
-
-                # Normalize game date
-                if (
-                    "date" in new_game.columns
-                    and pd.notna(new_game.at[0, "date"])
-                ):
-                    parsed_date = pd.to_datetime(
-                        new_game.at[0, "date"],
-                        utc=True,
-                        errors="raise",
-                    )
-
-                    new_game.at[0, "date"] = parsed_date.strftime(
-                        "%Y-%m-%d %H:%M:%S%z"
-                    )
-
-                new_game["game_id"] = game_id
-
-                raw = pd.concat(
-                    [raw, new_game],
-                    ignore_index=True,
-                )
-
-                # Recalculate IDs after insertion
-                raw_ids = raw["game_id"].apply(normalize_game_id)
-                matches = raw_ids == game_id
-
-                if not matches.any():
-                    raise RuntimeError(
-                        f"Game {game_id} missing after insertion"
-                    )
 
             raw.loc[matches, "home_score"] = pd.to_numeric(
                 game["home_score"],

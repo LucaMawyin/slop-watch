@@ -28,8 +28,7 @@ from services.cache import (
 )
 from services.dataset import (
     get_dataset_paths,
-    acquire_dataset_reader,
-    release_dataset_reader,
+    release_dataset_reader
 )
 from services.games import (
     process_league_games,
@@ -175,11 +174,6 @@ async def games(request: Request):
         cache_keys,
     )
 
-    has_cache_misses = any(
-        result is None
-        for result in cache_results
-    )
-
     print(
         f"[GAMES TIMING] Initial cache lookup: "
         f"{time.perf_counter() - start_time:.4f}s | "
@@ -197,46 +191,21 @@ async def games(request: Request):
     # PROCESS ALL LEAGUES CONCURRENTLY
     # ---------------------------------
 
-    # Only acquire the dataset reader when cache misses
-    # may require reading the processed CSV
-    if has_cache_misses:
-
-        await run_in_threadpool(
-            acquire_dataset_reader,
-            request.state.dataset_slot,
-        )
-
-        request.state.dataset_reader_released = False
-
-    try:
-
-        league_results = await asyncio.gather(
-            *[
-                process_league_games(
-                    current_league=current_league,
-                    dates=dates,
-                    cache_lookup=cache_lookup,
-                    request=request,
-                    version=version,
-                    local_tz=local_tz,
-                    timezone=timezone,
-                )
-                for current_league in leagues
-            ],
-            return_exceptions=True,
-        )
-
-    finally:
-
-        # Release reader lease after all league processing
-        if has_cache_misses:
-
-            await run_in_threadpool(
-                release_dataset_reader,
-                request.state.dataset_slot,
+    league_results = await asyncio.gather(
+        *[
+            process_league_games(
+                current_league=current_league,
+                dates=dates,
+                cache_lookup=cache_lookup,
+                request=request,
+                version=version,
+                local_tz=local_tz,
+                timezone=timezone,
             )
-
-            request.state.dataset_reader_released = True
+            for current_league in leagues
+        ],
+        return_exceptions=True,
+    )
 
     print(
         f"[GAMES TIMING] League processing: "

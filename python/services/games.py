@@ -30,9 +30,7 @@ from services.live_persistence import(
 from services.dataset import (
     begin_dataset_write,
     end_dataset_write,
-    acquire_dataset_reader,
-    release_dataset_reader,
-    get_dataset_paths,
+    get_dataset_paths
 )
 from services.data_cache import (
     get_processed_data,
@@ -1611,23 +1609,12 @@ async def process_league_games(
                 else:
                     missing_groups.append([current_date])
 
-            # Only acquire dataset access if games actually need predictions
-            if missing_groups:
 
+            # Only block team predictions if games actually need predictions
+            if missing_groups:
                 await acquire_games_priority()
 
-                reader_acquired = False
-
                 try:
-
-                    # Acquire reader access only when CSV-backed predictions are needed.
-                    await run_in_threadpool(
-                        acquire_dataset_reader,
-                        slot,
-                    )
-
-                    reader_acquired = True
-
                     # Predict only dates that are still missing
                     for date_group in missing_groups:
 
@@ -1744,13 +1731,6 @@ async def process_league_games(
                             cached_by_date[current_date] = date_result
 
                 finally:
-
-                    if reader_acquired:
-                        await run_in_threadpool(
-                            release_dataset_reader,
-                            slot,
-                        )
-
                     await release_games_priority()
 
 
