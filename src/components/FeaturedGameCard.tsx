@@ -186,14 +186,19 @@ export default function FeaturedGameCard({
                         />
                     )}
 
-                    {(game.season_type === 1 || game.season_type === 3) && (
+                    {(game.season_type === 1 || game.season_type === 3) && (statusBadge) && (
                         <div className="text-xs text-zinc-500 tracking-wide">
                             {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
                         </div>
                     )}
                 </div>
-
             </div>
+
+            {(game.season_type === 1 || game.season_type === 3) && (!statusBadge) && (
+                <div className="text-xs text-zinc-500 tracking-wide self-center">
+                    {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
+                </div>
+            )}
 
 
             {/* HOME TEAM & SCORE */}
