@@ -62,7 +62,7 @@ function GamesContent() {
 
     const [showFilters, setShowFilters] = useState(false);
 
-    const [visibleCount, setVisibleCount] = useState(9);
+    const [visibleCount, setVisibleCount] = useState(12);
     const [ sortDirection, setSortDirection ] = useState("asc");
 
     const router = useRouter();
@@ -519,7 +519,7 @@ function GamesContent() {
             setLoading(true);
         }
 
-        setVisibleCount(9);
+        setVisibleCount(12);
         setError(null);
 
         const loadGames = async () => {
@@ -934,7 +934,7 @@ function GamesContent() {
 
                     timeout = setTimeout(() => {
                         setVisibleCount((count) =>
-                            Math.min(count + 9, sortedGames.length)
+                            Math.min(count + 12, sortedGames.length)
                         );
                     }, 150);
                 }
@@ -988,6 +988,7 @@ function GamesContent() {
                         gap-4 
                         sm:grid-cols-2 
                         lg:grid-cols-3
+                        xl:grid-cols-4
                     ">
                         {sortedGames.slice(0, visibleCount).map((game, index) => {
 
@@ -998,7 +999,7 @@ function GamesContent() {
                                     now={now}
                                     className="game-fade-up"
                                     style={{
-                                        animationDelay: `${(index % 9) * 50}ms`,
+                                        animationDelay: `${(index % 12) * 50}ms`,
                                     }}
                                 />
                             );
@@ -1058,7 +1059,7 @@ function GamesContent() {
                         now={now}
                         className="game-fade-up"
                         style={{
-                            animationDelay: `${(index % 9) * 50}ms`,
+                            animationDelay: `${(index % 12) * 50}ms`,
                         }}
                     />
                 ))}

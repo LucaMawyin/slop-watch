@@ -6,11 +6,6 @@ import Link from "next/link";
 import { getLocalDate } from "@/lib/getLocalDate";
 import { leagues } from "@/lib/leagues";
 
-interface HomeStatsProps {
-    games: Game[];
-    now: number;
-}
-
 interface StatCard {
     label: string;
     value: ReactNode;
@@ -20,7 +15,11 @@ interface StatCard {
     target?: string;
 }
 
-export default function HomeStats({ games, now }: HomeStatsProps) {
+export default function HomeStats(props : { 
+    games: Game[], 
+    now: number,
+    loading: boolean,
+}) {
     const stats = useMemo(() => {
 
         const today = (() => {
@@ -33,7 +32,7 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
             return `${year}-${month}-${day}`;
         })();
 
-        const todaysGames = games.filter(
+        const todaysGames = props.games.filter(
             (game) => {
                 const date = new Date(game.date);
 
@@ -88,11 +87,11 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
             (item) => item.id === mostWatchable?.league
         );
 
-        const liveGames = games.filter((game) => {
+        const liveGames = props.games.filter((game) => {
             const date = new Date(game.date).getTime();
 
             return (
-                date <= now &&
+                date <= props.now &&
                 game.home_score != null &&
                 game.away_score != null &&
                 game.actual_slop == null
@@ -112,7 +111,7 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
             liveCount: liveGames.length,
             completedGames,
         };
-    }, [games, now]);
+    }, [props.games, props.now]);
 
     const cards: StatCard[] = [
         {
@@ -183,80 +182,92 @@ export default function HomeStats({ games, now }: HomeStatsProps) {
                 Today's Slop Report
             </h2>
 
-
-            <div className="
-                grid 
-                grid-cols-2 
-                gap-3 
-                xl:grid-cols-4
-            ">
-                {cards.map((card, index) => {
-                    const content = (
-                        <>
-                            <p className="text-sm text-zinc-400">
-                                {card.label}
-                            </p>
-
-                            <p className={`
-                                mt-3
-                                truncate
-                                text-3xl
-                                font-bold
-                                tracking-tight
-                                sm:text-4xl
-                                ${card.color}
-                            `}>
-                                {card.value}
-                            </p>
-
-                            <p className="mt-2 truncate text-xs text-zinc-500">
-                                {card.description}
-                            </p>
-                        </>
-                    );
-
-                    const className = `
-                        min-w-0
-                        rounded-2xl
-                        border
-                        border-zinc-800
-                        bg-zinc-900/70
-                        p-4
-                        text-left
-                        sm:p-5
-                        ${card.href ? `
-                            transition 
-                            hover:border-zinc-600 
-                            hover:bg-zinc-800/70 
-                            cursor-pointer
-                        ` : ""}
-                    `;
-
-                    return card.href ? (
-                        <Link
-                            key={card.label}
-                            href={card.href}
-                            className={`${className} game-fade-up`}
-                            target={card.target}
-                            style={{
-                                animationDelay: `${Math.min(index * 50, 400)}ms`,
-                            }}
-                        >
-                            {content}
-                        </Link>
-                    ) : (
-                        <div 
-                            key={card.label} 
-                            className={`${className} game-fade-up`}
-                            style={{
-                                animationDelay: `${Math.min(index * 50, 400)}ms`,
-                            }}
-                        >
-                            {content}
+            {props.loading ? (
+                <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                        <div key={i} className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
+                            <div className="h-4 w-28 rounded bg-zinc-800 skeleton-glow" />
+                            <div className="mt-4 h-10 w-20 rounded bg-zinc-800 skeleton-glow" />
+                            <div className="mt-3 h-3 w-36 max-w-full rounded bg-zinc-800 skeleton-glow" />
                         </div>
-                    );
-                })}
-            </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="
+                    grid 
+                    grid-cols-2 
+                    gap-3 
+                    xl:grid-cols-4
+                ">
+                    {cards.map((card, index) => {
+                        const content = (
+                            <>
+                                <p className="text-sm text-zinc-400">
+                                    {card.label}
+                                </p>
+
+                                <p className={`
+                                    mt-3
+                                    truncate
+                                    text-3xl
+                                    font-bold
+                                    tracking-tight
+                                    sm:text-4xl
+                                    ${card.color}
+                                `}>
+                                    {card.value}
+                                </p>
+
+                                <p className="mt-2 truncate text-xs text-zinc-500">
+                                    {card.description}
+                                </p>
+                            </>
+                        );
+
+                        const className = `
+                            min-w-0
+                            rounded-2xl
+                            border
+                            border-zinc-800
+                            bg-zinc-900/70
+                            p-4
+                            text-left
+                            sm:p-5
+                            ${card.href ? `
+                                transition 
+                                hover:border-zinc-600 
+                                hover:bg-zinc-800/70 
+                                cursor-pointer
+                            ` : ""}
+                        `;
+
+                        return card.href ? (
+                            <Link
+                                key={card.label}
+                                href={card.href}
+                                className={`${className} game-fade-up`}
+                                target={card.target}
+                                style={{
+                                    animationDelay: `${Math.min(index * 50, 400)}ms`,
+                                }}
+                            >
+                                {content}
+                            </Link>
+                        ) : (
+                            <div 
+                                key={card.label} 
+                                className={`${className} game-fade-up`}
+                                style={{
+                                    animationDelay: `${Math.min(index * 50, 400)}ms`,
+                                }}
+                            >
+                                {content}
+                            </div>
+                        );
+                    })}
+                </div>                
+            )}
+
         </section>
     );
 }

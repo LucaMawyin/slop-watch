@@ -12,6 +12,8 @@ interface UpcomingGamesProps {
     category?: string;
     loading?: boolean;
     name?: string;
+    gameSkeletonWrapperClassName?: string;
+    gamesWrapperClassName?: string;
 }
 
 export default function UpcomingGames({
@@ -20,6 +22,8 @@ export default function UpcomingGames({
     category,
     loading = false,
     name,
+    gameSkeletonWrapperClassName,
+    gamesWrapperClassName,
 }: UpcomingGamesProps) {
     const upcomingGames = useMemo(() => {
         return games
@@ -73,7 +77,11 @@ export default function UpcomingGames({
             </Link>
 
             {loading ? (
-                <GamesSkeleton count={6} />
+                <GamesSkeleton 
+                    count={8}
+                    wrapperClassName={gameSkeletonWrapperClassName}
+                    live={false}
+                />
             ) : upcomingGames.length === 0 ? (
                 <div className="
                     rounded-xl
@@ -92,13 +100,14 @@ export default function UpcomingGames({
                     </p>
                 </div>
             ) : (
-                <div className="
+                <div className={`
                     grid
                     grid-cols-1
                     gap-4
                     md:grid-cols-2
                     lg:grid-cols-3
-                ">
+                    ${gamesWrapperClassName}
+                `}>
                     {upcomingGames.map((game, index) => (
                         <FeaturedGameCard
                             key={`${game.league}-${game.game_id}`}

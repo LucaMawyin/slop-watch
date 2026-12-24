@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import TeamLogo from "./TeamLogo";
 import { getLocalDate } from "@/lib/getLocalDate";
 import { getStatusBadge } from "@/lib/getStatusBadgeLabel";
+import ProgressLine from "./ProgressLine";
 
 interface FeaturedGameCardProps {
     game: Game;
@@ -66,7 +67,12 @@ export default function FeaturedGameCard({
 
     const showScores = isLive || isFinal;
 
-    const statusBadge = getStatusBadge(game, now);
+    const statusBadgeClassName = `
+        mt-auto
+        text-[14px]
+        mb-1.5
+    `;
+    const statusBadge = getStatusBadge(game, now, statusBadgeClassName);
 
     const gameUrl = `/${game.league}/preview/${game.game_id}?date=${getLocalDate(game.date)}`;
 
@@ -84,6 +90,7 @@ export default function FeaturedGameCard({
             className={`
                 flex
                 flex-col
+                gap-2
                 rounded-xl
                 border
                 border-zinc-800
@@ -98,338 +105,293 @@ export default function FeaturedGameCard({
                 ${className}
             `}
         >
-            {/* Header */}
-            <div className="flex justify-between pb-3 gap-4">
-                <div className="max-w-1/2 text-sm text-zinc-400">
-                    <span>
-                        {new Date(game.date).toLocaleDateString([], {
-                            weekday: "short",
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                        })}
-                    </span>
-                    {" at "}
-                    <span className="whitespace-nowrap">
-                        {new Date(game.date).toLocaleTimeString([], {
-                            hour: "numeric",
-                            minute: "2-digit",
-                        })}
-                    </span>
-                </div>
 
-                {statusBadge ? (
-                    statusBadge
-                ) : badge && (
-                    <Badge
-                        title={badge.title}
-                        x={2}
-                        y={0.75}
-                        colour={badge.colour}
-                        className="rounded-md"
-                    />
-                )}
-            </div>
+            {/* HEADER */}
+            <div className="
+                flex
+                flex-row
+                w-full
+                justify-between
+                gap-4
+                mb-auto
+            ">   
 
-            {/* League */}
-            {currentLeague && (
                 <div className="
                     flex
-                    flex-row
-                    items-center
-                    justify-between
-                    gap-4
-                    mb-3 
-                    text-lg 
-                    font-semibold 
-                    text-white
+                    flex-col
+                    gap-2
+                    min-w-0
                 ">
+                    {/* DATE */}
+                    <div className="text-sm text-zinc-400 mt-1">
+                        <span>
+                            {new Date(game.date).toLocaleDateString([], {
+                                weekday: "short",
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                            })}
+                        </span>
+                        {" at "}
+                        <span className="whitespace-nowrap">
+                            {new Date(game.date).toLocaleTimeString([], {
+                                hour: "numeric",
+                                minute: "2-digit",
+                            })}
+                        </span>                    
+                    </div>
+
+
+                    {/* VENUE */}
+                    <div className="text-sm text-zinc-500 mb-1">
+                        {game.venue_full_name}
+                    </div>
+
+                    {statusBadge && (
+                        statusBadge
+                    )}
+                </div>
+
+                <div className="
+                    flex
+                    flex-col
+                    gap-2
+                    items-end
+                    text-end
+                ">
+
+                    {/* LEAGUE */}
                     <Link
                         href={`/${currentLeague}`}
                         onClick={(e) => e.stopPropagation()}
-                        className="hover:text-zinc-300 link"
+                        className="
+                            hover:text-zinc-300 
+                            link
+                            font-semibold
+                            text-lg
+                            pr-0.5
+                            text-nowrap
+                        "
                     >
                         {leagueName}
                     </Link>
 
-                    {(isLive || isFinal) && badge && (
+                    {badge && (
                         <Badge
                             title={badge.title}
                             x={2}
                             y={0.75}
                             colour={badge.colour}
-                            className="rounded-md"
+                            className="rounded-md text-nowrap"
                         />
                     )}
-                </div>
-            )}
 
+                    {(game.season_type === 1 || game.season_type === 3) && (
+                        <div className="text-xs text-zinc-500 tracking-wide">
+                            {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
+                        </div>
+                    )}
+                </div>
+
+            </div>
+
+
+            {/* HOME TEAM & SCORE */}
+            <div className="
+                flex 
+                justify-between 
+                items-center 
+                text-xl
+                font-semibold
+            ">
+                <Link 
+                    href={`/${game.league}/teams/${slugify(game.home_name)}?id=${game.home_id}`}
+                    target="_blank"
+                    onClick={(e) => e.stopPropagation()}
+                    className="
+                        flex
+                        flex-row
+                        items-center
+                        gap-3
+                        link
+                    "
+                >
+                    <TeamLogo
+                        league={game.league}
+                        teamId={game.home_id}
+                        teamName={game.home_name}
+                        className="
+                            h-8
+                            w-8
+                        "
+                    />
+                    <span>
+                        {game.home_name}
+                    </span>
+                </Link>
+                
+                {showScores 
+                    ? (
+                        <span>
+                            {game.home_score}
+                        </span>
+                    )
+                    : (
+                        <span className="text-sm text-zinc-500">
+                            {game.home_season_wins}-{game.home_season_losses}
+                        </span>
+                    )
+                }
+            </div>
+
+            {/* AWAY TEAM & SCORE */}
+            <div className="
+                flex 
+                justify-between 
+                items-center 
+                text-xl
+                font-semibold
+            ">
+                <Link 
+                    href={`/${game.league}/teams/${slugify(game.away_name)}?id=${game.away_id}`}
+                    target="_blank"
+                    onClick={(e) => e.stopPropagation()}
+                    className="
+                        flex
+                        flex-row
+                        items-center
+                        gap-3
+                        link
+                    "
+                >
+                    <TeamLogo
+                        league={game.league}
+                        teamId={game.away_id}
+                        teamName={game.away_name}
+                        className="
+                            h-8
+                            w-8
+                        "
+                    />
+                    <span>
+                        {game.away_name}
+                    </span>
+                </Link>
+
+                {showScores 
+                    ? (
+                        <span>
+                            {game.away_score}
+                        </span>
+                    )
+                    : (
+                        <span className="text-sm text-zinc-500">
+                            {game.away_season_wins}-{game.away_season_losses}
+                        </span>
+                    )
+                }
+            </div>
+
+
+            {/* SLOP */}
             <div className="
                 flex
-                flex-col
-                justify-center
+                flex-row
+                w-full
                 items-center
-                max-w-full
-                text-center
-            ">
+                justify-center
+                gap-2
+                mt-auto
+            ">  
+                <span className="text-xs text-zinc-500 text-nowrap mr-3.25">
+                    SLOP SCORE
+                </span>
+                {slop !== null ? (
+                    <>
+                        <ProgressLine
+                            progress={slop}
+                            progressColour={slopColour}
+                        />
 
-                {(game.season_type === 1 || game.season_type === 3) && (
-                    <div className="text-xs text-zinc-500 tracking-wide">
-                        {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
+                        <div
+                            className="
+                                flex
+                                items-center
+                                justify-center
+                                text-sm
+                                font-bold
+                            "
+                            style={{ color: slopColour }}
+                        >
+                            {(slop * 100).toFixed(1)}%
+                        </div>
+                    </>
+                ) : (
+                    <div className="
+                        flex
+                        h-full
+                        items-center
+                        justify-center
+                        text-xl
+                        font-bold
+                        text-zinc-500
+                    ">
+                        —
                     </div>
                 )}
-                
-                {/* Teams */}
-                <div className="
-                    flex 
-                    justify-between
-                    gap-4
-                    w-full
-                    my-3
-                ">
-                    <div className="
-                        w-1/2 
-                        min-w-0
-                        flex
-                        flex-col
-                        items-center
-                        gap-1
-                    ">
-                        <div className="mb-1 text-xs text-zinc-500">
-                            HOME
-                        </div>
-
-                        <Link
-                            href={`/${game.league}/teams/${slugify(game.home_name)}?id=${game.home_id}`}
-                            target="_blank"
-                            onClick={(e) => e.stopPropagation()}
-                            className="
-                                min-w-0
-                                max-w-full
-                                flex
-                                flex-col
-                                flex-1
-                                items-center
-                                justify-center
-                                gap-1
-                                text-center
-                                text-xl
-                                font-semibold
-                                link
-                            "
-                        >
-                            <div className="
-                                flex
-                                flex-1
-                                items-center
-                                justify-center
-                                min-w-0
-                                w-full
-                            ">
-                                <span className="
-                                    block
-                                    w-full
-                                    min-w-0
-                                    whitespace-normal 
-                                    truncate
-                                ">
-                                    {game.home_name}
-                                </span>                                
-                            </div>
-
-                            
-                            <TeamLogo
-                                league={game.league}
-                                teamId={game.home_id}
-                                teamName={game.home_name}
-                            />
-                        </Link>
-
-                        {showScores && (
-                            <div className="text-3xl font-semibold">
-                                {game.home_score ?? "-"}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="
-                        w-1/2 
-                        min-w-0
-                        flex
-                        flex-col
-                        items-center
-                        gap-1
-                    ">
-                        <div className="mb-1 text-xs text-zinc-500">
-                            AWAY
-                        </div>
-
-                        <Link
-                            href={`/${game.league}/teams/${slugify(game.away_name)}?id=${game.away_id}`}
-                            target="_blank"
-                            onClick={(e) => e.stopPropagation()}
-                            className="
-                                min-w-0
-                                max-w-full
-                                flex
-                                flex-col
-                                flex-1
-                                items-center
-                                justify-center
-                                gap-1
-                                text-center
-                                text-xl
-                                font-semibold
-                                link
-                            "
-                        >
-                            <div className="
-                                flex
-                                flex-1
-                                items-center
-                                justify-center
-                                min-w-0
-                                w-full
-                            ">
-                                <span className="
-                                    block
-                                    w-full
-                                    min-w-0
-                                    whitespace-normal 
-                                    truncate
-                                ">
-                                    {game.away_name}
-                                </span>                                
-                            </div>
-
-                            <TeamLogo
-                                league={game.league}
-                                teamId={game.away_id}
-                                teamName={game.away_name}
-                            />
-                        </Link>
-
-                        {showScores && (
-                            <div className="text-3xl font-semibold">
-                                {game.away_score ?? "-"}
-                            </div>
-                        )}
-                    </div>
-                </div>
             </div>
 
+            {/* WATCHABILITY */}
+            <div className="
+                flex
+                flex-row
+                w-full
+                items-center
+                justify-center
+                gap-2
+                mb-2
+            ">  
+                <span className="text-xs text-zinc-500">
+                    WATCHABILITY 
+                </span>
+                {watchability !== null ? (
+                    <>
+                        <ProgressLine
+                            progress={watchability}
+                            progressColour={watchabilityColour}
+                        />
 
-
-            {/* Venue and Statistics */}
-            <div className="my-auto">
-                <div className="my-3 text-center text-sm text-zinc-500">
-                    {game.venue_full_name}
-                </div>
-
-                <div className="
-                    mb-6
-                    flex
-                    flex-wrap
-                    justify-evenly
-                    border-t
-                    border-zinc-800
-                    pt-4
-                    text-center
-                ">
-                    {/* Slop */}
-                    <div>
-                        <div className="text-xs text-zinc-500">
-                            SLOP SCORE
+                        <div
+                            className="
+                                flex
+                                items-center
+                                justify-center
+                                text-sm
+                                font-bold
+                            "
+                            style={{ color: watchabilityColour }}
+                        >
+                            {(watchability * 100).toFixed(1)}%
                         </div>
-
-                        <div className="relative mx-auto mt-3 h-24 w-24">
-                            {slop !== null ? (
-                                <>
-                                    <ProgressCircle
-                                        progress={slop}
-                                        progressColour={slopColour}
-                                    />
-
-                                    <div
-                                        className="
-                                            absolute
-                                            inset-0
-                                            flex
-                                            items-center
-                                            justify-center
-                                            text-xl
-                                            font-bold
-                                        "
-                                        style={{ color: slopColour }}
-                                    >
-                                        {(slop * 100).toFixed(1)}%
-                                    </div>
-                                </>
-                            ) : (
-                                <div className="
-                                    flex
-                                    h-full
-                                    items-center
-                                    justify-center
-                                    text-xl
-                                    font-bold
-                                    text-zinc-500
-                                ">
-                                    —
-                                </div>
-                            )}
-                        </div>
+                    </>
+                ) : (
+                    <div className="
+                        flex
+                        h-full
+                        items-center
+                        justify-center
+                        text-xl
+                        font-bold
+                        text-zinc-500
+                    ">
+                        —
                     </div>
-
-                    {/* Watchability */}
-                    <div>
-                        <div className="text-xs text-zinc-500">
-                            WATCHABILITY
-                        </div>
-
-                        <div className="relative mx-auto mt-3 h-24 w-24">
-                            {watchability !== null ? (
-                                <>
-                                    <ProgressCircle
-                                        progress={watchability}
-                                        progressColour={watchabilityColour}
-                                    />
-
-                                    <div
-                                        className="
-                                            absolute
-                                            inset-0
-                                            flex
-                                            items-center
-                                            justify-center
-                                            text-xl
-                                            font-bold
-                                        "
-                                        style={{ color: watchabilityColour }}
-                                    >
-                                        {(watchability * 100).toFixed(1)}%
-                                    </div>
-                                </>
-                            ) : (
-                                <div className="
-                                    flex
-                                    h-full
-                                    items-center
-                                    justify-center
-                                    text-xl
-                                    font-bold
-                                    text-zinc-500
-                                ">
-                                    —
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
+                )}
             </div>
+
 
             {/* Actions */}
-            <div className="flex flex-row gap-2">
+            <div className="flex flex-row gap-2 mt-auto">
                 <Link
                     href={gameUrl}
                     onClick={(e) => e.stopPropagation()}

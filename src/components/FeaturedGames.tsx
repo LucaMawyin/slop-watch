@@ -1,21 +1,23 @@
 import { Game } from "@/lib/types";
 import FeaturedGameCard from "./FeaturedGameCard";
 import Link from "next/link";
+import GamesSkeleton from "./GamesSkeleton";
 
 interface FeaturedGamesProps {
     games: Game[];
     now: number;
 }
 
-export default function FeaturedGames({
-    games,
-    now,
-}: FeaturedGamesProps) {
+export default function FeaturedGames(props : {
+    games: Game[],
+    now: number,
+    loading: boolean,
+}) {
 
-    const featuredGames = [...games]
+    const featuredGames = [...props.games]
         .filter((game) =>
             game.actual_slop == null &&
-            new Date(game.date).getTime() <= now
+            new Date(game.date).getTime() <= props.now
         )
         .sort((a, b) => {
             const aSlop = a.live_slop ?? a.slop_percentile ?? 0;
@@ -63,43 +65,52 @@ export default function FeaturedGames({
                 </div>
             </Link>
 
-            {/* Featured games */}
-            {featuredGames.length > 0 ? (
-                <div className="
-                    grid
-                    grid-cols-1
-                    gap-4
-                    lg:grid-cols-3
-                ">
-                    {featuredGames.map((game, index) => (
-                        <FeaturedGameCard
-                            key={`${game.league}-${game.game_id}`}
-                            game={game}
-                            now={now}
-                            className="game-fade-up"
-                            style={{
-                                animationDelay: `${Math.min(index * 50, 400)}ms`,
-                            }}
-                        />
-                    ))}
-                </div>
-            ) : (
-                <div className="
-                    rounded-xl
-                    border
-                    border-zinc-800
-                    bg-zinc-900
-                    p-8
-                    text-center
-                ">
-                    <p className="font-medium">
-                        No live slop detected.
-                    </p>
+            {props.loading ? (
 
-                    <p className="mt-2 text-sm text-zinc-500">
-                        Nothing happening right now. Stay tuned.
-                    </p>
-                </div>
+                <GamesSkeleton 
+                    count={3}
+                    wrapperClassName="xl:grid-cols-3!"
+                />
+            ) : (
+
+                /* Featured games */
+                featuredGames.length > 0 ? (
+                    <div className="
+                        grid
+                        grid-cols-1
+                        gap-4
+                        lg:grid-cols-3
+                    ">
+                        {featuredGames.map((game, index) => (
+                            <FeaturedGameCard
+                                key={`${game.league}-${game.game_id}`}
+                                game={game}
+                                now={props.now}
+                                className="game-fade-up"
+                                style={{
+                                    animationDelay: `${Math.min(index * 50, 400)}ms`,
+                                }}
+                            />
+                        ))}
+                    </div>
+                ) : (
+                    <div className="
+                        rounded-xl
+                        border
+                        border-zinc-800
+                        bg-zinc-900
+                        p-8
+                        text-center
+                    ">
+                        <p className="font-medium">
+                            No live slop detected.
+                        </p>
+
+                        <p className="mt-2 text-sm text-zinc-500">
+                            Nothing happening right now. Stay tuned.
+                        </p>
+                    </div>
+                )                
             )}
 
         </section>

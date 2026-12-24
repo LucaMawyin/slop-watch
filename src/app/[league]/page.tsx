@@ -404,6 +404,7 @@ export default function SportPage() {
                     category={category}
                     name={name}
                     loading={loading}
+                    gamesWrapperClassName="xl:grid-cols-4"
                 />
 
             </div>

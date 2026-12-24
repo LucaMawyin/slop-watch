@@ -71,13 +71,14 @@ export default function LiveGames({
             </Link>
 
             {loading ? (
-                <GamesSkeleton count={3} />
+                <GamesSkeleton count={4} />
             ) : liveGames.length > 0 ? (
                 <div className="
                     grid
                     grid-cols-1
                     gap-4
                     lg:grid-cols-3
+                    xl:grid-cols-4
                 ">
                     {liveGames.map((game, index) => (
                         <FeaturedGameCard

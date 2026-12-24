@@ -7,7 +7,6 @@ import FeaturedGames from "@/components/FeaturedGames";
 import LeagueGrid from "@/components/LeagueGrid";
 import UpcomingGames from "@/components/UpcomingGames";
 import { useNotifications } from "@/components/NotificationProvider";
-import HomeSkeleton from "@/components/HomeSkeleton";
 
 export default function Home() {
     const [games, setGames] = useState<Game[]>([]);
@@ -305,13 +304,24 @@ export default function Home() {
 
             {error && games.length === 0 ? (
                 <p className="text-red-400">{error}</p>
-            ) : loading ? (
-                <HomeSkeleton />
             ) : (
                 <>
-                    <HomeStats games={games} now={now} />
-                    <FeaturedGames games={games} now={now} />
-                    <UpcomingGames games={games} now={now} />
+                    <HomeStats 
+                        games={games} 
+                        now={now} 
+                        loading={loading}
+                    />
+                    <FeaturedGames 
+                        games={games} 
+                        now={now} 
+                        loading={loading}
+                    />
+                    <UpcomingGames 
+                        games={games} 
+                        now={now} 
+                        loading={loading}
+                        gameSkeletonWrapperClassName="xl:grid-cols-3!"
+                    />
                     <LeagueGrid />
                 </>
             )}
