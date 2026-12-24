@@ -3,7 +3,6 @@
 import { Game, GAME_PHASES, GAME_STATUSES } from "@/lib/types";
 import Link from "next/link";
 import Badge from "@/components/Badge";
-import ProgressCircle from "@/components/ProgressCircle";
 import { getSlopBadge } from "@/lib/getSlopBadge";
 import { getHeatColour } from "@/lib/getHeatColour";
 import { slugify } from "@/lib/slugify";
@@ -14,6 +13,7 @@ import TeamLogo from "./TeamLogo";
 import { getLocalDate } from "@/lib/getLocalDate";
 import { getStatusBadge } from "@/lib/getStatusBadgeLabel";
 import ProgressLine from "./ProgressLine";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 interface FeaturedGameCardProps {
     game: Game;
@@ -64,6 +64,12 @@ export default function FeaturedGameCard({
     const isLive =
         !isFinal &&
         new Date(game.date).getTime() <= now;
+
+    const homeWon =
+        isFinal && (game.home_score ?? 0) > (game.away_score ?? 0);
+
+    const awayWon =
+        isFinal && (game.away_score ?? 0) > (game.home_score ?? 0);
 
     const showScores = isLive || isFinal;
 
@@ -165,7 +171,6 @@ export default function FeaturedGameCard({
                         href={`/${currentLeague}`}
                         onClick={(e) => e.stopPropagation()}
                         className="
-                            hover:text-zinc-300 
                             link
                             font-semibold
                             text-lg
@@ -214,6 +219,7 @@ export default function FeaturedGameCard({
                     target="_blank"
                     onClick={(e) => e.stopPropagation()}
                     className="
+                        group
                         flex
                         flex-row
                         items-center
@@ -230,16 +236,30 @@ export default function FeaturedGameCard({
                             w-8
                         "
                     />
-                    <span>
+                    <span className={`
+                        truncate
+                        text-nowrap
+                        ${awayWon 
+                            ? "text-zinc-500 group-hover:text-blue-400 group-active:text-blue-600" 
+                            : ""
+                        }
+                    `}>
                         {game.home_name}
                     </span>
                 </Link>
                 
                 {showScores 
                     ? (
-                        <span>
-                            {game.home_score}
-                        </span>
+                        <div className="flex items-center justify-end gap-1">
+                            <span className={awayWon ? "text-zinc-500" : ""}>
+                                {game.home_score}
+                            </span>
+                            <span className="flex w-4.5 shrink-0 justify-center">
+                                {homeWon && (
+                                    <ChevronLeft size={18}/>
+                                )}
+                            </span>
+                        </div>
                     )
                     : (
                         <span className="text-sm text-zinc-500">
@@ -262,6 +282,7 @@ export default function FeaturedGameCard({
                     target="_blank"
                     onClick={(e) => e.stopPropagation()}
                     className="
+                        group
                         flex
                         flex-row
                         items-center
@@ -278,16 +299,30 @@ export default function FeaturedGameCard({
                             w-8
                         "
                     />
-                    <span>
+                    <span className={`
+                        truncate
+                        text-nowrap
+                        ${homeWon 
+                            ? "text-zinc-500 group-hover:text-blue-400 group-active:text-blue-600" 
+                            : ""
+                        }
+                    `}>
                         {game.away_name}
                     </span>
                 </Link>
 
                 {showScores 
                     ? (
-                        <span>
-                            {game.away_score}
-                        </span>
+                        <div className="flex items-center justify-end gap-1">
+                            <span className={homeWon ? "text-zinc-500" : ""}>
+                                {game.away_score}
+                            </span>
+                            <span className="flex w-4.5 shrink-0 justify-center">
+                                {awayWon && (
+                                    <ChevronLeft size={18}/>
+                                )}
+                            </span>
+                        </div>
                     )
                     : (
                         <span className="text-sm text-zinc-500">
