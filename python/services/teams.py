@@ -2,7 +2,11 @@
 import pandas as pd
 import numpy as np
 from pandas.errors import DtypeWarning
-from config.sports import SPORT_CONFIG
+from config.sports import (
+    SPORT_CONFIG,
+    GAME_PHASES,
+    get_record_config,
+)
 import warnings
 import time
 import asyncio
@@ -17,6 +21,135 @@ from services.refresh import (
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
 TEAM_REFRESH_SEMAPHORE = asyncio.Semaphore(3)
+
+
+def calculate_team_record(team_games, team_id, team_full_name, league):
+    config = get_record_config(league)
+
+    outcomes = config["outcomes"]
+    point_values = config["points"]
+
+    outcome_point_keys = {
+        "wins": "win",
+        "losses": "loss",
+        "ties": "tie",
+        "overtime_wins": "overtime_win",
+        "overtime_losses": "overtime_loss",
+    }
+
+    counts = {
+        outcome: 0
+        for outcome in outcomes
+    }
+
+    games_played = 0
+    points = 0
+    point_diff = 0
+
+    for _, game in team_games.iterrows():
+
+        # Determine whether the played at home or away
+        if team_id is not None:
+            is_home = (
+                str(game["home_id"]) == str(team_id)
+            )
+            is_away = (
+                str(game["away_id"]) == str(team_id)
+            )
+        else:
+            is_home = game["home_full_name"] == team_full_name
+            is_away = game["away_full_name"] == team_full_name
+
+        if not is_home and not is_away:
+            continue
+
+        home_score = pd.to_numeric(
+            game["home_score"],
+            errors="coerce",
+        )
+
+        away_score = pd.to_numeric(
+            game["away_score"],
+            errors="coerce",
+        )
+
+        if pd.isna(home_score) or pd.isna(away_score):
+            continue
+
+        team_score = home_score if is_home else away_score
+        opponent_score = away_score if is_home else home_score
+
+        games_played += 1
+        point_diff += team_score - opponent_score
+
+        # Determine outcome.
+        if team_score == opponent_score:
+            outcome = "ties" if "ties" in outcomes else None
+
+        else:
+            phase_detail = str(
+                game.get("phase_detail", "")
+            ).upper()
+
+            game_phase = pd.to_numeric(
+                game.get("game_phase"),
+                errors="coerce",
+            )
+
+            is_overtime = (
+                "OVERTIME" in phase_detail
+                or "SHOOTOUT" in phase_detail
+                or phase_detail.strip() in ("OT", "SO")
+                or game_phase in (
+                    GAME_PHASES["OVERTIME"],
+                    GAME_PHASES["SHOOTOUT"],
+                )
+            )
+
+            won = team_score > opponent_score
+
+            if is_overtime:
+                if won:
+                    outcome = (
+                        "overtime_wins"
+                        if "overtime_wins" in outcomes
+                        else "wins"
+                    )
+                else:
+                    outcome = (
+                        "overtime_losses"
+                        if "overtime_losses" in outcomes
+                        else "losses"
+                    )
+            else:
+                outcome = "wins" if won else "losses"
+
+        if outcome is not None:
+            counts[outcome] += 1
+
+            point_key = outcome_point_keys[outcome]
+            points += point_values.get(point_key, 0)
+
+    wins = counts.get("wins", 0)
+
+    win_pct = (
+        wins / games_played
+        if games_played > 0
+        else 0
+    )
+
+    return {
+        "record": {
+            outcome: int(counts[outcome])
+            for outcome in outcomes
+        },
+        "wins": int(wins),
+        "losses": int(counts.get("losses", 0)),
+        "points": int(points),
+        "games_played": int(games_played),
+        "win_pct": float(win_pct),
+        "point_diff": int(point_diff),
+    }
 
 
 def get_teams(league, raw_path=None, processed_path=None):
@@ -336,21 +469,17 @@ def get_teams(league, raw_path=None, processed_path=None):
     for _, team in teams.iterrows():
 
         team_id = str(team["id"])
+        team_name = team["full_name"]
 
-        # Find this team's completed games
         team_games = completed_games[
             (completed_games["home_id"] == team_id) |
             (completed_games["away_id"] == team_id)
         ].copy()
 
-        wins = 0
-        losses = 0
-        point_diff = 0
         team_badness = None
 
         if not team_games.empty:
 
-            # Latest completed game determines the team's season
             latest_game = (
                 team_games
                 .sort_values("date", ascending=False)
@@ -359,91 +488,48 @@ def get_teams(league, raw_path=None, processed_path=None):
 
             season = latest_game["season"]
 
-            is_home = (
-                str(latest_game["home_id"]) == team_id
+            is_home = str(latest_game["home_id"]) == team_id
+
+            team_badness = pd.to_numeric(
+                latest_game[
+                    "home_badness" if is_home else "away_badness"
+                ],
+                errors="coerce",
             )
 
-            # Get badness from the team's latest completed game
-            if is_home:
-                team_badness = pd.to_numeric(
-                    latest_game["home_badness"],
-                    errors="coerce",
-                )
-            else:
-                team_badness = pd.to_numeric(
-                    latest_game["away_badness"],
-                    errors="coerce",
-                )
-
-            # Only count games from this team's latest season
             season_games = team_games[
                 team_games["season"] == season
             ].copy()
 
-            # Same regular-season filtering as individual endpoint
             if "season_type" in season_games.columns:
-
-                season_type = pd.to_numeric(
-                    season_games["season_type"],
-                    errors="coerce",
-                )
-
                 season_games = season_games[
-                    season_type == 2
+                    pd.to_numeric(
+                        season_games["season_type"],
+                        errors="coerce",
+                    ) == 2
                 ].copy()
 
             elif "is_postseason" in season_games.columns:
-
-                is_postseason = pd.to_numeric(
-                    season_games["is_postseason"],
-                    errors="coerce",
-                )
-
                 season_games = season_games[
-                    is_postseason == 0
+                    pd.to_numeric(
+                        season_games["is_postseason"],
+                        errors="coerce",
+                    ) == 0
                 ].copy()
 
-            # Determine home and away games
-            home_mask = season_games["home_id"] == team_id
-            away_mask = season_games["away_id"] == team_id
-
-            season_games["team_score"] = season_games[
-                "home_score"
-            ].where(
-                home_mask,
-                season_games["away_score"],
+            record_stats = calculate_team_record(
+                season_games,
+                team_id,
+                team_name,
+                league,
             )
 
-            season_games["opponent_score"] = season_games[
-                "away_score"
-            ].where(
-                home_mask,
-                season_games["home_score"],
-            )
-
-            season_games = season_games.dropna(
-                subset=["team_score", "opponent_score"]
-            )
-
-            wins = int(
-                (
-                    season_games["team_score"]
-                    > season_games["opponent_score"]
-                ).sum()
-            )
-
-            losses = int(
-                (
-                    season_games["team_score"]
-                    < season_games["opponent_score"]
-                ).sum()
-            )
-
-            point_diff = int(
-                (
-                    season_games["team_score"]
-                    - season_games["opponent_score"]
-                ).sum()
+        else:
+            record_stats = calculate_team_record(
+                pd.DataFrame(),
+                team_id,
+                team_name,
+                league,
             )
 
         team_stats.append({
@@ -453,9 +539,7 @@ def get_teams(league, raw_path=None, processed_path=None):
                 if pd.notna(team_badness)
                 else None
             ),
-            "wins": wins,
-            "losses": losses,
-            "point_diff": point_diff,
+            **record_stats,
         })
 
     stats_df = pd.DataFrame(team_stats)
@@ -464,26 +548,6 @@ def get_teams(league, raw_path=None, processed_path=None):
         stats_df,
         on="id",
         how="left",
-    )
-
-    teams[["wins", "losses", "point_diff"]] = (
-        teams[["wins", "losses", "point_diff"]]
-        .fillna(0)
-        .astype(int)
-    )
-
-    total_games = teams["wins"] + teams["losses"]
-
-    teams["win_pct"] = (
-        teams["wins"] / total_games.where(total_games > 0)
-    ).fillna(0)
-
-    teams["record"] = teams.apply(
-        lambda row: {
-            "wins": int(row["wins"]),
-            "losses": int(row["losses"]),
-        },
-        axis=1,
     )
 
     teams = teams.sort_values("name")
@@ -497,6 +561,8 @@ def get_teams(league, raw_path=None, processed_path=None):
             "id",
             "league",
             "record",
+            "games_played",
+            "points",
             "win_pct",
             "team_badness",
             "point_diff",
@@ -608,9 +674,12 @@ def build_team_result(
 
     season = None
     team_badness = None
-    wins = 0
-    losses = 0
-    point_diff = 0
+    record_stats = calculate_team_record(
+        pd.DataFrame(),
+        team_id,
+        team_name,
+        league,
+    )
 
     if team_games.empty:
         print(f"No completed games found for team ID {team_id}")
@@ -649,85 +718,41 @@ def build_team_result(
         # CALCULATE CURRENT SEASON RECORD
         # ---------------------------------
 
-        # Only count completed regular season games
+        # Only count completed regular-season games
         season_games = team_games[
             team_games["season"] == season
         ].copy()
 
         if "season_type" in season_games.columns:
             season_games = season_games[
-                season_games["season_type"] == 2
+                pd.to_numeric(
+                    season_games["season_type"],
+                    errors="coerce",
+                ) == 2
             ].copy()
+
         elif "is_postseason" in season_games.columns:
             season_games = season_games[
-                season_games["is_postseason"] == 0
+                pd.to_numeric(
+                    season_games["is_postseason"],
+                    errors="coerce",
+                ) == 0
             ].copy()
 
-        # Determine which side the team played on
-        if team_id:
-            home_mask = (
-                season_games["home_id"].astype(str) == str(team_id)
-            )
-            away_mask = (
-                season_games["away_id"].astype(str) == str(team_id)
-            )
-        else:
-            home_mask = (
-                season_games["home_full_name"] == team_full_name
-            )
-            away_mask = (
-                season_games["away_full_name"] == team_full_name
-            )
-
-        # Get the team's score and opponent's score for every game
-        season_games["team_score"] = np.where(
-            home_mask,
-            season_games["home_score"],
-            season_games["away_score"],
-        )
-
-        season_games["opponent_score"] = np.where(
-            home_mask,
-            season_games["away_score"],
-            season_games["home_score"],
-        )
-
-        # Ensure scores are numeric
-        season_games["team_score"] = pd.to_numeric(
-            season_games["team_score"],
-            errors="coerce",
-        )
-
-        season_games["opponent_score"] = pd.to_numeric(
-            season_games["opponent_score"],
-            errors="coerce",
-        )
-
-        # Exclude games with missing scores
-        season_games = season_games.dropna(
-            subset=["team_score", "opponent_score"]
-        )
-
-        # Calculate record
-        wins = int(
-            (season_games["team_score"] > season_games["opponent_score"]).sum()
-        )
-
-        losses = int(
-            (season_games["team_score"] < season_games["opponent_score"]).sum()
-        )
-
-        point_diff = int(
-            (
-                season_games["team_score"] -
-                season_games["opponent_score"]
-            ).sum()
+        record_stats = calculate_team_record(
+            season_games,
+            team_id,
+            team_full_name,
+            league,
         )
 
         print(
             f"TEAM RECORD DEBUG {league} / {team_full_name}: "
-            f"Season={season}, Games={len(season_games)}, "
-            f"Record={wins}-{losses}, Point Diff={point_diff}",
+            f"Season={season}, "
+            f"Games={record_stats['games_played']}, "
+            f"Record={record_stats['record']}, "
+            f"Points={record_stats['points']}, "
+            f"Point Diff={record_stats['point_diff']}",
             flush=True,
         )
 
@@ -889,19 +914,13 @@ def build_team_result(
             if pd.notna(team_badness)
             else None
         ),
-        "record": {
-            "wins": int(wins),
-            "losses": int(losses),
-        },
+        "record": record_stats["record"],
         "league": league,
         "season": str(season) if season is not None else None,
-        "win_pct": (
-            wins / (wins + losses)
-            if wins + losses > 0
-            else 0
-        ),
-        "point_diff": int(point_diff),
-        "games_played": wins + losses,
+        "win_pct": record_stats["win_pct"],
+        "point_diff": record_stats["point_diff"],
+        "games_played": record_stats["games_played"],
+        "points": record_stats["points"],
         "recent_games": previous_games,
         "upcoming_games": upcoming_games,
     }

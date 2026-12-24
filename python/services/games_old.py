@@ -14,12 +14,52 @@ from config.sports import (
     PHASE_CONFIG,
     encode_game_status,
     encode_game_phase,
+    get_record_config,
 )
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 
 pd.set_option("display.max_rows", None)
 
+
+def get_game_outcomes(home_score, away_score, game_phase, config):
+
+    if home_score > away_score:
+        winner = "home"
+        loser = "away"
+
+    elif away_score > home_score:
+        winner = "away"
+        loser = "home"
+
+    else:
+        return {
+            "home": "ties",
+            "away": "ties",
+        }
+
+    outcomes = {
+        "home": None,
+        "away": None,
+    }
+
+    is_overtime = game_phase in {
+        GAME_PHASES["OVERTIME"],
+        GAME_PHASES["SHOOTOUT"],
+    }
+
+    # PWHL distinguishes overtime wins from regulation wins
+    if is_overtime and "overtime_wins" in config["outcomes"]:
+        outcomes[winner] = "overtime_wins"
+    else:
+        outcomes[winner] = "wins"
+
+    if is_overtime and "overtime_losses" in config["outcomes"]:
+        outcomes[loser] = "overtime_losses"
+    else:
+        outcomes[loser] = "losses"
+
+    return outcomes
 
 
 def get_game_status(row, league):
@@ -513,7 +553,7 @@ def get_games(
     return games
 
 def get_performance(
-    league="nba", 
+    league="nba",
     raw_path=None
 ):
 
@@ -521,64 +561,192 @@ def get_performance(
         league=league,
         raw_path=raw_path,
     )
-    window = SPORT_CONFIG[league]["performance_window"]
 
-    # Performance per team per game
+    window = SPORT_CONFIG[league]["performance_window"]
+    config = get_record_config(league)
+
+    outcomes = config["outcomes"]
+    points_config = config["points"]
+
+    # ---------------------------------
+    # TEAM PERFORMANCE ROWS
+    # ---------------------------------
+
     performance = pd.concat([
 
-        # Home team performance
         pd.DataFrame({
             "game_id": games["game_id"],
-            "date" : games["date"],
+            "date": games["date"],
+            "season": games["season"],
+            "team_id": games["home_id"],
             "team": games["home_name"],
             "opponent": games["away_name"],
-            "win" : games["home_score"] > games["away_score"],
-            "point_diff" : games["home_score"] - games["away_score"],
+            "score": games["home_score"],
+            "opponent_score": games["away_score"],
+            "game_phase": games["game_phase"],
+            "point_diff": games["home_score"] - games["away_score"],
+            "side": "home",
         }),
 
-        # Away team performance
         pd.DataFrame({
             "game_id": games["game_id"],
-            "date" : games["date"],
+            "date": games["date"],
+            "season": games["season"],
+            "team_id": games["away_id"],
             "team": games["away_name"],
             "opponent": games["home_name"],
-            "win" : games["away_score"] > games["home_score"],
-            "point_diff" : games["away_score"] - games["home_score"],
+            "score": games["away_score"],
+            "opponent_score": games["home_score"],
+            "game_phase": games["game_phase"],
+            "point_diff": games["away_score"] - games["home_score"],
+            "side": "away",
         }),
+
     ], ignore_index=True)
 
-    # Sort by date
     performance = (
         performance
         .sort_values("date")
         .reset_index(drop=True)
     )
 
-    group = performance.groupby("team")
+    # ---------------------------------
+    # CLASSIFY GAME OUTCOMES
+    # ---------------------------------
+
+    game_outcomes = {}
+
+    for row in games.itertuples(index=False):
+
+        game_outcomes[row.game_id] = get_game_outcomes(
+            row.home_score,
+            row.away_score,
+            row.game_phase,
+            config,
+        )
+
+    performance["outcome"] = performance.apply(
+        lambda row: game_outcomes[row.game_id][row["side"]],
+        axis=1,
+    )
 
     # ---------------------------------
-    # WIN PCT AND POINT DIFF AVG OF GAMES IN WINDOW
+    # OUTCOME INDICATORS
     # ---------------------------------
+
+    for outcome in outcomes:
+
+        performance[f"season_{outcome}"] = (
+            performance["outcome"] == outcome
+        ).astype(int)
+
+    # ---------------------------------
+    # STANDINGS POINTS
+    # ---------------------------------
+
+    outcome_point_keys = {
+        "wins": "win",
+        "losses": "loss",
+        "ties": "tie",
+        "overtime_wins": "overtime_win",
+        "overtime_losses": "overtime_loss",
+    }
+
+    performance["game_points"] = performance["outcome"].map(
+        lambda outcome: points_config.get(
+            outcome_point_keys[outcome],
+            0,
+        )
+    )
+
+    # ---------------------------------
+    # SEASON RECORDS
+    # ---------------------------------
+
+    group_columns = ["team_id", "season"]
+    group = performance.groupby(group_columns, sort=False)
+
+    # Games played before current game
+    performance["season_games_played"] = (
+        group.cumcount()
+    )
+
+    # Cumulative outcome totals before current game
+    for outcome in outcomes:
+
+        column = f"season_{outcome}"
+
+        performance[column] = (
+            performance.groupby(group_columns)[column]
+            .cumsum()
+            .groupby([
+                performance["team_id"],
+                performance["season"],
+            ])
+            .shift(1)
+            .fillna(0)
+        )
+
+    # Cumulative standings points before current game
+    performance["season_points"] = (
+        performance.groupby(group_columns)["game_points"]
+        .cumsum()
+        .groupby([
+            performance["team_id"],
+            performance["season"],
+        ])
+        .shift(1)
+        .fillna(0)
+    )
+
+    # Cumulative win percentage before current game
+    wins = performance["season_wins"].copy()
+
+    if "overtime_wins" in outcomes:
+        wins += performance["season_overtime_wins"]
+
+    if "ties" in outcomes:
+        wins += performance["season_ties"] * 0.5
+
+    performance["season_win_pct"] = (
+        wins / performance["season_games_played"].replace(0, pd.NA)
+    ).fillna(0)
+
+    # Cumulative average scoring differential before current game
+    performance["season_point_diff"] = (
+        performance.groupby(group_columns)["point_diff"]
+        .transform(
+            lambda x: x.shift(1).expanding(min_periods=1).mean()
+        )
+    ).fillna(0)
+
+    # ---------------------------------
+    # ROLLING PERFORMANCE
+    # ---------------------------------
+
+    group = performance.groupby("team_id", sort=False)
+
+    performance["win"] = (
+        performance["point_diff"] > 0
+    ).astype(int)
 
     performance["win_pct"] = (
         group["win"]
         .transform(
-            lambda x: (
-                x.shift(1)
-                .rolling(window, min_periods=1)
-                .mean()
-            )
+            lambda x: x.shift(1).rolling(
+                window,
+                min_periods=1,
+            ).mean()
         )
     )
 
     performance["point_diff_avg"] = (
         group["point_diff"]
         .transform(
-            lambda x: (
-                x.shift(1)
-                .rolling(window, min_periods=1)
-                .mean()
-            )
+            lambda x: x.shift(1).rolling(
+                window,
+                min_periods=1,
+            ).mean()
         )
     )
 
@@ -589,26 +757,25 @@ def get_performance(
     performance["recent_win_pct"] = (
         group["win"]
         .transform(
-            lambda x: (
-                x.shift(1)
-                .rolling(10, min_periods=1)
-                .mean()
-            )
+            lambda x: x.shift(1).rolling(
+                10,
+                min_periods=1,
+            ).mean()
         )
     )
 
     performance["recent_point_diff"] = (
         group["point_diff"]
         .transform(
-            lambda x: (
-                x.shift(1)
-                .rolling(10, min_periods=1)
-                .mean()
-            )
+            lambda x: x.shift(1).rolling(
+                10,
+                min_periods=1,
+            ).mean()
         )
     )
 
     return performance
+
 
 def get_future_games(prediction_date=None, days_ahead=30, league="nba"):
 

@@ -1,4 +1,6 @@
 
+from copy import deepcopy
+
 # ---------------------------------
 # BASKETBALL
 # ---------------------------------
@@ -70,333 +72,6 @@ from sportsdataverse.soccer.seriea import espn_seriea_summary
 from sportsdataverse.soccer.bundesliga import espn_bundesliga_summary
 from sportsdataverse.soccer.ligue1 import espn_ligue1_summary
 
-GAME_STATUSES = {
-    "UNKNOWN": -1,
-    "SCHEDULED": 0,
-    "LIVE": 1,
-    "FINAL": 2,
-    "POSTPONED": 3,
-    "CANCELLED": 4,
-    "SUSPENDED": 5,
-}
-
-GAME_PHASES = {
-    "UNKNOWN": -1,
-    "NOT_STARTED": 0,
-    "REGULATION": 1,
-    "OVERTIME": 2,
-    "EXTRA_TIME": 3,
-    "SHOOTOUT": 4,
-    "PENALTIES": 5,
-    "HALFTIME": 6,
-    "INTERMISSION": 7,
-}
-
-STATUS_CONFIG = {
-    "espn": {
-        "fields": [
-            "status_type_name",
-            "status_type_description",
-            "status_type_state",
-            "status",
-        ],
-        "completed_field": "status_type_completed",
-    },
-
-    "soccer": {
-        "fields": [
-            "status",
-            "status_type_name",
-            "status_type_description",
-            "status_type_state",
-            "status_type_detail",
-            "status_type_short_detail",
-            "status_type_alt_detail",
-        ],
-    },
-
-    "pwhl": {
-        "fields": ["game_status"],
-    },
-}
-
-
-PHASE_CONFIG = {
-    "basketball": {
-        "period_fields": [
-            "status_period",
-            "period",
-            "period_number",
-        ],
-        "period_name": "QUARTER",
-        "regulation_periods": 4,
-    },
-
-    "football": {
-        "period_fields": [
-            "status_period",
-            "period",
-            "period_number",
-        ],
-        "period_name": "QUARTER",
-        "regulation_periods": 4,
-    },
-
-    "hockey": {
-        "period_fields": [
-            "period",
-            "period_number",
-            "status_period",
-        ],
-        "period_name": "PERIOD",
-        "text_field": "game_status",
-        "text_periods": {
-            "1ST": 1,
-            "2ND": 2,
-            "3RD": 3,
-        },
-        "regulation_periods": 3,
-    },
-
-    "baseball": {
-        "period_fields": [
-            "inning",
-            "period",
-            "inning_number",
-        ],
-        "half_fields": [
-            "inning_half",
-            "half_inning",
-            "situation",
-        ],
-    },
-
-    "soccer": {
-        "period_fields": [
-            "period",
-            "period_number",
-        ],
-        "period_name": "HALF",
-        "regulation_periods": 2,
-    },
-}
-
-
-SEASON_TYPE_CONFIG = {
-    "provider": {
-        "method": "provider",
-        "field": "season_type",
-        "default": 2,
-    },
-
-    "pwhl": {
-        "method": "modulo",
-        "field": "season_id",
-        "divisor": 3,
-        "mapping": {
-            1: 1,
-            2: 2,
-            0: 3,
-        },
-    },
-
-    "fixed_regular": {
-        "method": "fixed",
-        "value": 2,
-    },
-}
-
-
-def encode_game_status(status):
-    if status is None:
-        return GAME_STATUSES["UNKNOWN"]
-
-    status = str(status).strip().upper()
-
-    if status in GAME_STATUSES:
-        return GAME_STATUSES[status]
-
-    if status.startswith("FINAL"):
-        return GAME_STATUSES["FINAL"]
-
-    if status.startswith(("IN PROGRESS", "IN-PROGRESS", "LIVE")):
-        return GAME_STATUSES["LIVE"]
-
-    if status.startswith("SCHEDULED"):
-        return GAME_STATUSES["SCHEDULED"]
-
-    if status.startswith("POSTPONED"):
-        return GAME_STATUSES["POSTPONED"]
-
-    if status.startswith(("CANCELLED", "CANCELED")):
-        return GAME_STATUSES["CANCELLED"]
-
-    if status.startswith("SUSPENDED"):
-        return GAME_STATUSES["SUSPENDED"]
-
-    return GAME_STATUSES["UNKNOWN"]
-
-
-def encode_game_phase(phase):
-    if phase is None:
-        return GAME_PHASES["UNKNOWN"]
-
-    phase = str(phase).strip().upper()
-
-    if phase in GAME_PHASES:
-        return GAME_PHASES[phase]
-
-    if "SHOOTOUT" in phase:
-        return GAME_PHASES["SHOOTOUT"]
-
-    if "PENALT" in phase:
-        return GAME_PHASES["PENALTIES"]
-
-    if "EXTRA TIME" in phase:
-        return GAME_PHASES["EXTRA_TIME"]
-
-    if "OVERTIME" in phase or " OT" in phase or phase.endswith("OT"):
-        return GAME_PHASES["OVERTIME"]
-
-    if "HALFTIME" in phase or "HALF TIME" in phase:
-        return GAME_PHASES["HALFTIME"]
-
-    if "INTERMISSION" in phase:
-        return GAME_PHASES["INTERMISSION"]
-
-    if "REGULATION" in phase:
-        return GAME_PHASES["REGULATION"]
-
-    return GAME_PHASES["UNKNOWN"]
-
-
-GAME_FEATURES = [
-    # Game information
-    "game_id",
-    "date",
-    "month",
-    "day",
-    "year",
-    "home_id",
-    "away_id",
-    "home_name",
-    "away_name",
-    "home_full_name",
-    "away_full_name",
-    "venue_full_name",
-    "is_postseason",
-    "season_type",
-    "season",
-    "status",
-    "game_phase",
-    "phase_detail",
-
-    # Score
-    "home_score",
-    "away_score",
-
-    # Pregame
-    "predicted_slop",
-    "slop_percentile",
-    "predicted_watchability",
-    "watchability_percentile",
-
-    # Live
-    "live_slop",
-    "live_watchability",
-
-    # Final
-    "actual_slop",
-    "actual_watchability",
-
-    # Season performance
-    "home_win_pct",
-    "away_win_pct",
-    "home_point_diff",
-    "away_point_diff",
-
-    # Recent performance
-    "home_recent_win_pct",
-    "away_recent_win_pct",
-    "home_recent_point_diff",
-    "away_recent_point_diff",
-
-    # Last game
-    "home_last_game_id",
-    "away_last_game_id",
-
-    # Playoffs
-    "home_playoff_wins",
-    "away_playoff_wins",
-    "playoff_wins",
-
-    # Season record
-    "home_season_wins",
-    "home_season_losses",
-    "home_season_win_pct",
-    "home_season_point_diff",
-
-    "away_season_wins",
-    "away_season_losses",
-    "away_season_win_pct",
-    "away_season_point_diff",
-
-    # Badness
-    "home_win_badness",
-    "away_win_badness",
-    "home_point_diff_badness",
-    "away_point_diff_badness",
-    "home_badness",
-    "away_badness",
-    "team_badness",
-
-    # Scoring
-    "total_points",
-    "scoring_mean",
-    "scoring_std",
-    "ideal_scoring",
-    "scoring_badness",
-    "actual_margin",
-
-    # Watchability components
-    "team_quality",
-    "competitiveness",
-    "uncompetitiveness",
-    "scoring_entertainment",
-
-    "team_quality_weight",
-    "competitiveness_weight",
-    "scoring_weight",
-    "uncompetitiveness_weight",
-    "team_weight",
-]
-
-MODEL_FEATURES = [
-    "month",
-    "day",
-    "year",
-    "season_type",
-    "is_postseason",
-    "home_id",
-    "away_id",
-    "home_win_pct",
-    "away_win_pct",
-    "home_point_diff",
-    "away_point_diff",
-    "home_recent_win_pct",
-    "away_recent_win_pct",
-    "home_recent_point_diff",
-    "away_recent_point_diff",
-]
-
-PREDICTION_FEATURES = [
-    column
-    for column in GAME_FEATURES
-    if column not in [
-        "live_slop",
-        "live_watchability",
-    ]
-]
 
 DATA_RANGE_YEARS = 10
 
@@ -956,3 +631,469 @@ SPORT_CONFIG = {
         "margin_max": 3,
     },
 }
+
+
+# ---------------------------------
+# RECORD CONFIG FEATURES
+# ---------------------------------
+
+def get_record_features():
+
+    features = []
+
+    for league in SPORT_CONFIG:
+
+        config = get_record_config(league)
+
+        for team in ("home", "away"):
+
+            features.extend(
+                f"{team}_season_{outcome}"
+                for outcome in config["outcomes"]
+            )
+
+            features.extend([
+                f"{team}_season_games_played",
+                f"{team}_season_points",
+                f"{team}_season_win_pct",
+                f"{team}_season_point_diff",
+            ])
+
+    return list(dict.fromkeys(features))
+
+
+SEASON_TYPE_CONFIG = {
+    "provider": {
+        "method": "provider",
+        "field": "season_type",
+        "default": 2,
+    },
+
+    "pwhl": {
+        "method": "modulo",
+        "field": "season_id",
+        "divisor": 3,
+        "mapping": {
+            1: 1,
+            2: 2,
+            0: 3,
+        },
+    },
+
+    "fixed_regular": {
+        "method": "fixed",
+        "value": 2,
+    },
+}
+
+
+# ---------------------------------
+# GAME STATUS
+# ---------------------------------
+
+GAME_STATUSES = {
+    "UNKNOWN": -1,
+    "SCHEDULED": 0,
+    "LIVE": 1,
+    "FINAL": 2,
+    "POSTPONED": 3,
+    "CANCELLED": 4,
+    "SUSPENDED": 5,
+}
+
+STATUS_CONFIG = {
+    "espn": {
+        "fields": [
+            "status_type_name",
+            "status_type_description",
+            "status_type_state",
+            "status",
+        ],
+        "completed_field": "status_type_completed",
+    },
+
+    "soccer": {
+        "fields": [
+            "status",
+            "status_type_name",
+            "status_type_description",
+            "status_type_state",
+            "status_type_detail",
+            "status_type_short_detail",
+            "status_type_alt_detail",
+        ],
+    },
+
+    "pwhl": {
+        "fields": ["game_status"],
+    },
+}
+
+
+def encode_game_status(status):
+    if status is None:
+        return GAME_STATUSES["UNKNOWN"]
+
+    status = str(status).strip().upper()
+
+    if status in GAME_STATUSES:
+        return GAME_STATUSES[status]
+
+    if status.startswith("FINAL"):
+        return GAME_STATUSES["FINAL"]
+
+    if status.startswith(("IN PROGRESS", "IN-PROGRESS", "LIVE")):
+        return GAME_STATUSES["LIVE"]
+
+    if status.startswith("SCHEDULED"):
+        return GAME_STATUSES["SCHEDULED"]
+
+    if status.startswith("POSTPONED"):
+        return GAME_STATUSES["POSTPONED"]
+
+    if status.startswith(("CANCELLED", "CANCELED")):
+        return GAME_STATUSES["CANCELLED"]
+
+    if status.startswith("SUSPENDED"):
+        return GAME_STATUSES["SUSPENDED"]
+
+    return GAME_STATUSES["UNKNOWN"]
+
+
+# ---------------------------------
+# GAME PHASE
+# ---------------------------------
+
+
+GAME_PHASES = {
+    "UNKNOWN": -1,
+    "NOT_STARTED": 0,
+    "REGULATION": 1,
+    "OVERTIME": 2,
+    "EXTRA_TIME": 3,
+    "SHOOTOUT": 4,
+    "PENALTIES": 5,
+    "HALFTIME": 6,
+    "INTERMISSION": 7,
+}
+
+
+PHASE_CONFIG = {
+    "basketball": {
+        "period_fields": [
+            "status_period",
+            "period",
+            "period_number",
+        ],
+        "period_name": "QUARTER",
+        "regulation_periods": 4,
+    },
+
+    "football": {
+        "period_fields": [
+            "status_period",
+            "period",
+            "period_number",
+        ],
+        "period_name": "QUARTER",
+        "regulation_periods": 4,
+    },
+
+    "hockey": {
+        "period_fields": [
+            "period",
+            "period_number",
+            "status_period",
+        ],
+        "period_name": "PERIOD",
+        "text_field": "game_status",
+        "text_periods": {
+            "1ST": 1,
+            "2ND": 2,
+            "3RD": 3,
+        },
+        "regulation_periods": 3,
+    },
+
+    "baseball": {
+        "period_fields": [
+            "inning",
+            "period",
+            "inning_number",
+        ],
+        "half_fields": [
+            "inning_half",
+            "half_inning",
+            "situation",
+        ],
+    },
+
+    "soccer": {
+        "period_fields": [
+            "period",
+            "period_number",
+        ],
+        "period_name": "HALF",
+        "regulation_periods": 2,
+    },
+}
+
+def encode_game_phase(phase):
+    if phase is None:
+        return GAME_PHASES["UNKNOWN"]
+
+    phase = str(phase).strip().upper()
+
+    if phase in GAME_PHASES:
+        return GAME_PHASES[phase]
+
+    if "SHOOTOUT" in phase:
+        return GAME_PHASES["SHOOTOUT"]
+
+    if "PENALT" in phase:
+        return GAME_PHASES["PENALTIES"]
+
+    if "EXTRA TIME" in phase:
+        return GAME_PHASES["EXTRA_TIME"]
+
+    if "OVERTIME" in phase or " OT" in phase or phase.endswith("OT"):
+        return GAME_PHASES["OVERTIME"]
+
+    if "HALFTIME" in phase or "HALF TIME" in phase:
+        return GAME_PHASES["HALFTIME"]
+
+    if "INTERMISSION" in phase:
+        return GAME_PHASES["INTERMISSION"]
+
+    if "REGULATION" in phase:
+        return GAME_PHASES["REGULATION"]
+
+    return GAME_PHASES["UNKNOWN"]
+
+
+# ---------------------------------
+# WIN LOSS FORMAT
+# ---------------------------------
+
+SPORT_RECORD_CONFIG = {
+
+    "basketball": {
+        "standings_type": "win_percentage",
+        "outcomes": ["wins", "losses"],
+        "points": {
+            "win": 1,
+            "loss": 0,
+        },
+    },
+
+    "football": {
+        "standings_type": "wins",
+        "outcomes": ["wins", "losses"],
+        "points": {
+            "win": 1,
+            "loss": 0,
+        },
+    },
+
+    "hockey": {
+        "standings_type": "points",
+        "outcomes": ["wins", "losses", "overtime_losses"],
+        "points": {
+            "win": 2,
+            "loss": 0,
+            "overtime_loss": 1,
+        },
+    },
+
+    "baseball": {
+        "standings_type": "win_percentage",
+        "outcomes": ["wins", "losses"],
+        "points": {
+            "win": 1,
+            "loss": 0,
+        },
+    },
+
+    "soccer": {
+        "standings_type": "points",
+        "outcomes": ["wins", "losses", "ties"],
+        "points": {
+            "win": 3,
+            "loss": 0,
+            "tie": 1,
+        },
+    },
+}
+
+LEAGUE_RECORD_CONFIG = {
+
+    "pwhl": {
+        "standings_type": "points",
+        "outcomes": ["wins", "losses", "overtime_wins", "overtime_losses"],
+        "points": {
+            "win": 3,
+            "loss": 0,
+            "overtime_win": 2,
+            "overtime_loss": 1,
+        },
+    },
+}
+
+
+def merge_config(base, override):
+    result = deepcopy(base)
+
+    for key, value in override.items():
+
+        if (
+            key in result
+            and isinstance(result[key], dict)
+            and isinstance(value, dict)
+        ):
+            result[key] = merge_config(result[key], value)
+
+        else:
+            result[key] = deepcopy(value)
+
+    return result
+
+
+def get_record_config(league):
+
+    if league not in SPORT_CONFIG:
+        raise ValueError(f"Unknown league: {league}")
+
+    sport = SPORT_CONFIG[league]["sport"]
+
+    config = SPORT_RECORD_CONFIG[sport]
+
+    override = LEAGUE_RECORD_CONFIG.get(league, {})
+
+    return merge_config(config, override)
+
+
+GAME_FEATURES = [
+    # Game information
+    "game_id",
+    "date",
+    "month",
+    "day",
+    "year",
+    "home_id",
+    "away_id",
+    "home_name",
+    "away_name",
+    "home_full_name",
+    "away_full_name",
+    "venue_full_name",
+    "is_postseason",
+    "season_type",
+    "season",
+    "status",
+    "game_phase",
+    "phase_detail",
+
+    # Score
+    "home_score",
+    "away_score",
+
+    # Pregame
+    "predicted_slop",
+    "slop_percentile",
+    "predicted_watchability",
+    "watchability_percentile",
+
+    # Live
+    "live_slop",
+    "live_watchability",
+
+    # Final
+    "actual_slop",
+    "actual_watchability",
+
+    # Season performance
+    "home_win_pct",
+    "away_win_pct",
+    "home_point_diff",
+    "away_point_diff",
+
+    # Recent performance
+    "home_recent_win_pct",
+    "away_recent_win_pct",
+    "home_recent_point_diff",
+    "away_recent_point_diff",
+
+    # Last game
+    "home_last_game_id",
+    "away_last_game_id",
+
+    # Playoffs
+    "home_playoff_wins",
+    "away_playoff_wins",
+    "playoff_wins",
+
+    # Season record
+    *get_record_features(),
+
+    # Badness
+    "home_win_badness",
+    "away_win_badness",
+    "home_point_diff_badness",
+    "away_point_diff_badness",
+    "home_badness",
+    "away_badness",
+    "team_badness",
+
+    # Scoring
+    "total_points",
+    "scoring_mean",
+    "scoring_std",
+    "ideal_scoring",
+    "scoring_badness",
+    "actual_margin",
+
+    # Watchability components
+    "team_quality",
+    "competitiveness",
+    "uncompetitiveness",
+    "scoring_entertainment",
+
+    "team_quality_weight",
+    "competitiveness_weight",
+    "scoring_weight",
+    "uncompetitiveness_weight",
+    "team_weight",
+]
+
+MODEL_FEATURES = [
+    "month",
+    "day",
+    "year",
+    "season_type",
+    "is_postseason",
+    "home_id",
+    "away_id",
+
+
+    "home_win_pct",
+    "away_win_pct",
+    "home_point_diff",
+    "away_point_diff",
+    "home_recent_win_pct",
+    "away_recent_win_pct",
+    "home_recent_point_diff",
+    "away_recent_point_diff",
+
+    # Season records
+    *get_record_features(),
+]
+
+PREDICTION_FEATURES = [
+    column
+    for column in GAME_FEATURES
+    if column not in [
+        "live_slop",
+        "live_watchability",
+    ]
+]
+

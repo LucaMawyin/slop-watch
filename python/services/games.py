@@ -16,6 +16,7 @@ from config.sports import (
     GAME_PHASES,
     DATA_RANGE_YEARS,
     PREDICTION_FEATURES,
+    get_record_config,
     encode_game_status,
     encode_game_phase,
 )
@@ -1134,11 +1135,102 @@ def get_games(
     # SEASON STATS FOR FUTURE GAMES
     # ---------------------------------
 
+    record_config = get_record_config(league)
+    outcomes = record_config["outcomes"]
+    point_values = record_config["points"]
+
     season_stats = {}
+
+    def get_outcome_and_points(home_score, away_score, game):
+        """Return each team's configured outcome and standings points."""
+
+        phase_detail = str(
+            game.get("phase_detail", "")
+        ).upper()
+
+        phase = pd.to_numeric(
+            game.get("game_phase"),
+            errors="coerce",
+        )
+
+        overtime_phases = {
+            encode_game_phase("OVERTIME"),
+            encode_game_phase("SHOOTOUT"),
+        }
+
+        is_overtime = (
+            any(term in phase_detail for term in [
+                "OVERTIME",
+                "SHOOTOUT",
+            ])
+            or (
+                pd.notna(phase)
+                and int(phase) in overtime_phases
+            )
+        )
+
+        if home_score > away_score:
+
+            home_outcome = (
+                "overtime_wins"
+                if is_overtime and "overtime_wins" in outcomes
+                else "wins"
+            )
+
+            away_outcome = (
+                "overtime_losses"
+                if is_overtime and "overtime_losses" in outcomes
+                else "losses"
+            )
+
+        elif away_score > home_score:
+
+            away_outcome = (
+                "overtime_wins"
+                if is_overtime and "overtime_wins" in outcomes
+                else "wins"
+            )
+
+            home_outcome = (
+                "overtime_losses"
+                if is_overtime and "overtime_losses" in outcomes
+                else "losses"
+            )
+
+        elif "ties" in outcomes:
+
+            home_outcome = "ties"
+            away_outcome = "ties"
+
+        else:
+            # A tied result is not a configured outcome for this sport
+            home_outcome = None
+            away_outcome = None
+
+        def get_points(outcome):
+            if outcome is None:
+                return 0
+
+            point_key = {
+                "wins": "win",
+                "losses": "loss",
+                "ties": "tie",
+                "overtime_wins": "overtime_win",
+                "overtime_losses": "overtime_loss",
+            }.get(outcome)
+
+            return point_values.get(point_key, 0)
+
+        return (
+            home_outcome,
+            away_outcome,
+            get_points(home_outcome),
+            get_points(away_outcome),
+        )
 
     if not historical.empty:
 
-        historical = historical.sort_values("date")
+        historical = historical.sort_values("date").copy()
 
         current_season = historical.iloc[-1]["season"]
 
@@ -1171,33 +1263,47 @@ def get_games(
             home_name = game["home_name"]
             away_name = game["away_name"]
 
-            home_stats = season_stats.setdefault(
-                home_name,
-                {
-                    "wins": 0,
-                    "losses": 0,
+            (
+                home_outcome,
+                away_outcome,
+                home_points,
+                away_points,
+            ) = get_outcome_and_points(
+                home_score,
+                away_score,
+                game,
+            )
+
+            def initialize_team():
+                return {
+                    **{outcome: 0 for outcome in outcomes},
+                    "games_played": 0,
+                    "points": 0,
                     "points_for": 0,
                     "points_against": 0,
                 }
+
+            home_stats = season_stats.setdefault(
+                home_name,
+                initialize_team(),
             )
 
             away_stats = season_stats.setdefault(
                 away_name,
-                {
-                    "wins": 0,
-                    "losses": 0,
-                    "points_for": 0,
-                    "points_against": 0,
-                }
+                initialize_team(),
             )
 
-            if home_score > away_score:
-                home_stats["wins"] += 1
-                away_stats["losses"] += 1
+            home_stats["games_played"] += 1
+            away_stats["games_played"] += 1
 
-            elif away_score > home_score:
-                away_stats["wins"] += 1
-                home_stats["losses"] += 1
+            if home_outcome is not None:
+                home_stats[home_outcome] += 1
+
+            if away_outcome is not None:
+                away_stats[away_outcome] += 1
+
+            home_stats["points"] += home_points
+            away_stats["points"] += away_points
 
             home_stats["points_for"] += home_score
             home_stats["points_against"] += away_score
@@ -1205,59 +1311,62 @@ def get_games(
             away_stats["points_for"] += away_score
             away_stats["points_against"] += home_score
 
+    # Build the configured home and away season-stat columns.
+    home_season_records = []
+    away_season_records = []
+
+    for team, stats in season_stats.items():
+
+        games_played = stats["games_played"]
+
+        common_stats = {
+            "season_games_played": games_played,
+            "season_points": stats["points"],
+            "season_win_pct": (
+                stats["wins"] / games_played
+                if games_played > 0
+                else None
+            ),
+            "season_point_diff": (
+                stats["points_for"] - stats["points_against"]
+            ),
+        }
+
+        home_record = {"home_name": team}
+        away_record = {"away_name": team}
+
+        for outcome in outcomes:
+            home_record[f"home_season_{outcome}"] = stats[outcome]
+            away_record[f"away_season_{outcome}"] = stats[outcome]
+
+        for column, value in common_stats.items():
+            home_record[f"home_{column}"] = value
+            away_record[f"away_{column}"] = value
+
+        home_season_records.append(home_record)
+        away_season_records.append(away_record)
+
+    season_feature_columns = [
+        *(f"season_{outcome}" for outcome in outcomes),
+        "season_games_played",
+        "season_points",
+        "season_win_pct",
+        "season_point_diff",
+    ]
+
     home_season = pd.DataFrame(
-        [
-            {
-                "home_name": team,
-                "home_season_wins": stats["wins"],
-                "home_season_losses": stats["losses"],
-                "home_season_win_pct": (
-                    stats["wins"] /
-                    (stats["wins"] + stats["losses"])
-                    if stats["wins"] + stats["losses"] > 0
-                    else None
-                ),
-                "home_season_point_diff": (
-                    stats["points_for"] -
-                    stats["points_against"]
-                ),
-            }
-            for team, stats in season_stats.items()
-        ],
+        home_season_records,
         columns=[
             "home_name",
-            "home_season_wins",
-            "home_season_losses",
-            "home_season_win_pct",
-            "home_season_point_diff",
+            *(f"home_{column}" for column in season_feature_columns),
         ],
     )
 
     away_season = pd.DataFrame(
-        [
-            {
-                "away_name": team,
-                "away_season_wins": stats["wins"],
-                "away_season_losses": stats["losses"],
-                "away_season_win_pct": (
-                    stats["wins"] /
-                    (stats["wins"] + stats["losses"])
-                    if stats["wins"] + stats["losses"] > 0
-                    else None
-                ),
-                "away_season_point_diff": (
-                    stats["points_for"] -
-                    stats["points_against"]
-                ),
-            }
-            for team, stats in season_stats.items()
-        ],
+        away_season_records,
         columns=[
             "away_name",
-            "away_season_wins",
-            "away_season_losses",
-            "away_season_win_pct",
-            "away_season_point_diff",
+            *(f"away_{column}" for column in season_feature_columns),
         ],
     )
 
@@ -1319,14 +1428,11 @@ def get_games(
             "away_point_diff_badness",
             "away_badness",
             "team_badness",
-            "home_season_wins",
-            "home_season_losses",
-            "home_season_win_pct",
-            "home_season_point_diff",
-            "away_season_wins",
-            "away_season_losses",
-            "away_season_win_pct",
-            "away_season_point_diff",
+            *[
+                f"{team}_{column}"
+                for team in ("home", "away")
+                for column in season_feature_columns
+            ],
         ]
 
         for column in pregame_columns:

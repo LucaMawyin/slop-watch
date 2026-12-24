@@ -175,10 +175,7 @@ export type Team = {
     league: string;
     season: string;
 
-    record: {
-        wins: number;
-        losses: number;
-    };
+    record: Record<string, number>;
 
     win_pct: number;
     point_diff: number;

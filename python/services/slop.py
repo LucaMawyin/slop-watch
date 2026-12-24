@@ -7,6 +7,7 @@ from services.games_old import get_games, get_performance
 from config.sports import (
     SPORT_CONFIG,
     GAME_PHASES,
+    get_record_config,
 )
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
@@ -199,36 +200,105 @@ def get_slop(league="nba", raw_path=None):
     # REGULAR-SEASON TEAM STATS
     # ---------------------------------
 
-    # Determine which games are regular season
-    regular_season = games["season_type"] == 2
+    record_config = get_record_config(league)
 
+    outcomes = record_config["outcomes"]
+    point_values = record_config["points"]
+
+    regular_season = games["season_type"] == 2
 
     team_season_stats = {}
 
-    home_season_wins = []
-    home_season_losses = []
-    home_season_win_pct = []
-    home_season_point_diff = []
+    home_season_records = []
+    away_season_records = []
+
     home_last_game_id = []
-
-
-    away_season_wins = []
-    away_season_losses = []
-    away_season_win_pct = []
-    away_season_point_diff = []
     away_last_game_id = []
 
     last_game_by_team = {}
 
     current_season = None
 
+    outcome_point_keys = {
+        "wins": "win",
+        "losses": "loss",
+        "ties": "tie",
+        "overtime_wins": "overtime_win",
+        "overtime_losses": "overtime_loss",
+    }
+
+
+    def initialize_team():
+        return {
+            **{outcome: 0 for outcome in outcomes},
+            "games_played": 0,
+            "points": 0,
+            "points_for": 0,
+            "points_against": 0,
+        }
+
+
+    def get_game_outcomes(home_score, away_score, game):
+        if home_score == away_score:
+            if "ties" in outcomes:
+                return "ties", "ties"
+
+            return None, None
+
+        winner = "home" if home_score > away_score else "away"
+
+        phase_detail = str(
+            game.get("phase_detail", "")
+        ).upper().strip()
+
+        game_phase = pd.to_numeric(
+            game.get("game_phase"),
+            errors="coerce",
+        )
+
+        is_overtime = (
+            any(
+                term in phase_detail
+                for term in ("OVERTIME", "SHOOTOUT")
+            )
+            or phase_detail in ("OT", "SO")
+            or game_phase in (
+                GAME_PHASES["OVERTIME"],
+                GAME_PHASES["SHOOTOUT"],
+            )
+        )
+
+        if is_overtime:
+            winner_outcome = (
+                "overtime_wins"
+                if "overtime_wins" in outcomes
+                else "wins"
+            )
+
+            loser_outcome = (
+                "overtime_losses"
+                if "overtime_losses" in outcomes
+                else "losses"
+            )
+        else:
+            winner_outcome = "wins"
+            loser_outcome = "losses"
+
+        if winner == "home":
+            return winner_outcome, loser_outcome
+
+        return loser_outcome, winner_outcome
+
+
+    def get_standings_points(outcome):
+        point_key = outcome_point_keys.get(outcome)
+
+        return point_values.get(point_key, 0)
+
+
     for index, game in games.iterrows():
 
         season = game["season"]
-
-        # ---------------------------------
-        # RESET AT NEW SEASON
-        # ---------------------------------
 
         if season != current_season:
             team_season_stats = {}
@@ -237,86 +307,57 @@ def get_slop(league="nba", raw_path=None):
         home = game["home_full_name"]
         away = game["away_full_name"]
 
-        # ---------------------------------
-        # LAST COMPLETED GAME
-        # ---------------------------------
+        home_last_game_id.append(last_game_by_team.get(home))
+        away_last_game_id.append(last_game_by_team.get(away))
 
-        home_last_game_id.append(
-            last_game_by_team.get(home)
-        )
-
-        away_last_game_id.append(
-            last_game_by_team.get(away)
-        )
-
-        home_stats = team_season_stats.get(
-            home,
-            {
-                "wins": 0,
-                "losses": 0,
-                "points_for": 0,
-                "points_against": 0,
-            }
-        )
-
-        away_stats = team_season_stats.get(
-            away,
-            {
-                "wins": 0,
-                "losses": 0,
-                "points_for": 0,
-                "points_against": 0,
-            }
-        )
+        home_stats = team_season_stats.get(home, initialize_team())
+        away_stats = team_season_stats.get(away, initialize_team())
 
         # ---------------------------------
-        # PRE-GAME HOME STATS
+        # PRE-GAME STATS
         # ---------------------------------
 
-        home_wins = home_stats["wins"]
-        home_losses = home_stats["losses"]
+        home_record = {
+            **{
+                f"season_{outcome}": home_stats[outcome]
+                for outcome in outcomes
+            },
+            "season_games_played": home_stats["games_played"],
+            "season_points": home_stats["points"],
+            "season_win_pct": (
+                home_stats["wins"] / home_stats["games_played"]
+                if home_stats["games_played"] > 0
+                else np.nan
+            ),
+            "season_point_diff": (
+                home_stats["points_for"] -
+                home_stats["points_against"]
+            ),
+        }
 
-        home_season_wins.append(home_wins)
-        home_season_losses.append(home_losses)
+        away_record = {
+            **{
+                f"season_{outcome}": away_stats[outcome]
+                for outcome in outcomes
+            },
+            "season_games_played": away_stats["games_played"],
+            "season_points": away_stats["points"],
+            "season_win_pct": (
+                away_stats["wins"] / away_stats["games_played"]
+                if away_stats["games_played"] > 0
+                else np.nan
+            ),
+            "season_point_diff": (
+                away_stats["points_for"] -
+                away_stats["points_against"]
+            ),
+        }
 
-        home_games = home_wins + home_losses
-
-        home_season_win_pct.append(
-            home_wins / home_games
-            if home_games > 0
-            else np.nan
-        )
-
-        home_season_point_diff.append(
-            home_stats["points_for"] -
-            home_stats["points_against"]
-        )
-
-        # ---------------------------------
-        # PRE-GAME AWAY STATS
-        # ---------------------------------
-
-        away_wins = away_stats["wins"]
-        away_losses = away_stats["losses"]
-
-        away_season_wins.append(away_wins)
-        away_season_losses.append(away_losses)
-
-        away_games = away_wins + away_losses
-
-        away_season_win_pct.append(
-            away_wins / away_games
-            if away_games > 0
-            else np.nan
-        )
-
-        away_season_point_diff.append(
-            away_stats["points_for"] -
-            away_stats["points_against"]
-        )
+        home_season_records.append(home_record)
+        away_season_records.append(away_record)
 
         # ---------------------------------
-        # UPDATE ONLY AFTER COMPLETED GAMES
+        # UPDATE AFTER COMPLETED GAMES
         # ---------------------------------
 
         home_score = game["home_score"]
@@ -331,13 +372,36 @@ def get_slop(league="nba", raw_path=None):
 
             if regular_season.loc[index]:
 
-                if home_score > away_score:
-                    home_stats["wins"] += 1
-                    away_stats["losses"] += 1
+                home_outcome, away_outcome = get_game_outcomes(
+                    home_score,
+                    away_score,
+                    game,
+                )
 
-                elif away_score > home_score:
-                    away_stats["wins"] += 1
-                    home_stats["losses"] += 1
+                if home_outcome is not None:
+                    home_stats[home_outcome] += 1
+                    away_stats[away_outcome] += 1
+
+                    home_stats["points"] += get_standings_points(home_outcome)
+                    away_stats["points"] += get_standings_points(away_outcome)
+
+                    home_stats["games_played"] += 1
+                    away_stats["games_played"] += 1
+
+                    home_stats["points_for"] += home_score
+                    home_stats["points_against"] += away_score
+
+                    away_stats["points_for"] += away_score
+                    away_stats["points_against"] += home_score
+
+                    team_season_stats[home] = home_stats
+                    team_season_stats[away] = away_stats
+
+                home_stats["games_played"] += 1
+                away_stats["games_played"] += 1
+
+                home_stats["points"] += get_standings_points(home_outcome)
+                away_stats["points"] += get_standings_points(away_outcome)
 
                 home_stats["points_for"] += home_score
                 home_stats["points_against"] += away_score
@@ -348,22 +412,40 @@ def get_slop(league="nba", raw_path=None):
                 team_season_stats[home] = home_stats
                 team_season_stats[away] = away_stats
 
-            # Only completed games count as previous games
             last_game_by_team[home] = game["game_id"]
             last_game_by_team[away] = game["game_id"]
+
 
     games["home_last_game_id"] = home_last_game_id
     games["away_last_game_id"] = away_last_game_id
 
-    games["home_season_wins"] = home_season_wins
-    games["home_season_losses"] = home_season_losses
-    games["home_season_win_pct"] = home_season_win_pct
-    games["home_season_point_diff"] = home_season_point_diff
+    # Attach dynamic season features
+    for outcome in outcomes:
+        games[f"home_season_{outcome}"] = [
+            record[f"season_{outcome}"]
+            for record in home_season_records
+        ]
 
-    games["away_season_wins"] = away_season_wins
-    games["away_season_losses"] = away_season_losses
-    games["away_season_win_pct"] = away_season_win_pct
-    games["away_season_point_diff"] = away_season_point_diff
+        games[f"away_season_{outcome}"] = [
+            record[f"season_{outcome}"]
+            for record in away_season_records
+        ]
+
+    for feature in (
+        "season_games_played",
+        "season_points",
+        "season_win_pct",
+        "season_point_diff",
+    ):
+        games[f"home_{feature}"] = [
+            record[feature]
+            for record in home_season_records
+        ]
+
+        games[f"away_{feature}"] = [
+            record[feature]
+            for record in away_season_records
+        ]
 
     # ---------------------------------
     # TEAM BADNESS

@@ -41,6 +41,18 @@ def train_model(league="nba", slot="primary"):
         "actual_watchability",
     ]
 
+    missing_features = [
+        feature
+        for feature in MODEL_FEATURES
+        if feature not in actual_slop.columns
+    ]
+
+    if missing_features:
+        raise ValueError(
+            f"{league.upper()} dataset is missing model features: "
+            f"{missing_features}"
+        )
+
     X = actual_slop[MODEL_FEATURES]
     Y = actual_slop[targets]
 
@@ -53,11 +65,24 @@ def train_model(league="nba", slot="primary"):
     X = X[valid].reset_index(drop=True)
     Y = Y[valid].reset_index(drop=True)
 
+    if len(X) < 2:
+        raise ValueError(
+            f"Not enough valid training games for {league.upper()}: "
+            f"{len(X)}"
+        )
+
     # ---------------------------------
     # TRAIN / TEST SPLIT
     # ---------------------------------
 
     split_index = int(len(X) * 0.8)
+
+    if split_index == 0 or split_index >= len(X):
+        raise ValueError(
+            f"Invalid train/test split for {league.upper()}: "
+            f"{len(X)} games"
+        )
+
     X_train = X.iloc[:split_index]
     Y_train = Y.iloc[:split_index]
 

@@ -14,6 +14,7 @@ import { getLocalDate } from "@/lib/getLocalDate";
 import { getStatusBadge } from "@/lib/getStatusBadgeLabel";
 import ProgressLine from "./ProgressLine";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { formatRecord } from "@/lib/formatRecord";
 
 interface FeaturedGameCardProps {
     game: Game;
@@ -262,8 +263,8 @@ export default function FeaturedGameCard({
                         </div>
                     )
                     : (
-                        <span className="text-sm text-zinc-500">
-                            {game.home_season_wins}-{game.home_season_losses}
+                        <span className="flex items-center text-sm text-zinc-500">
+                            {formatRecord(game, "home")}
                         </span>
                     )
                 }
@@ -325,8 +326,8 @@ export default function FeaturedGameCard({
                         </div>
                     )
                     : (
-                        <span className="text-sm text-zinc-500">
-                            {game.away_season_wins}-{game.away_season_losses}
+                        <span className="flex items-center text-sm text-zinc-500">
+                            {formatRecord(game, "away")}
                         </span>
                     )
                 }

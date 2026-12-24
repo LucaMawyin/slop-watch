@@ -240,6 +240,40 @@ function GameStats(
     );
 }
 
+function formatRecord(record: Record<string, number>) {
+    const order = [
+        "wins",
+        "losses",
+        "overtime_wins",
+        "overtime_losses",
+        "ties",
+    ];
+
+    const labels: Record<string, string> = {
+        wins: "W",
+        losses: "L",
+        overtime_wins: "OTW",
+        overtime_losses: "OTL",
+        ties: "T",
+    };
+
+    return order
+        .filter((key) => key in record)
+        .map((key) => ({
+            value: record[key],
+            label: labels[key],
+        }));
+}
+
+type TeamStat = {
+    label: string;
+    value: string | number;
+    record?: {
+        value: number;
+        label: string;
+    }[];
+};
+
 export default function TeamPage({ params }: Props) {
     const { league, team: teamSlug } = use(params);
 
@@ -602,11 +636,12 @@ export default function TeamPage({ params }: Props) {
         (game) => new Date(game.date).getTime() > now
     );
 
-    const teamStats = team
+    const teamStats: TeamStat[] = team
         ? [
             {
                 label: "RECORD",
-                value: `${team.record.wins} - ${team.record.losses}`,
+                value: "",
+                record: formatRecord(team.record),
             },
             {
                 label: "WIN %",
@@ -673,17 +708,45 @@ export default function TeamPage({ params }: Props) {
                                         border-zinc-800
                                         bg-zinc-900 p-5
                                         game-fade-up
+                                        flex
+                                        flex-col
                                     "
                                     style={{
                                         animationDelay: `${Math.min(index * 50, 400)}ms`,
                                     }}
                                 >
-                                    <div className="text-xs text-zinc-500">
+                                    <div className={`text-xs text-zinc-500 ${stat.record && "mb-2"}`}>
                                         {stat.label}
                                     </div>
 
-                                    <div className="mt-2 text-2xl font-semibold">
-                                        {stat.value}
+                                    <div className="my-auto">
+                                        {stat.record ? (
+                                            <div className="flex items-start gap-3">
+                                                {stat.record.map((item, index) => (
+                                                    <div key={item.label} className="flex items-center gap-3">
+                                                        {index > 0 && (
+                                                            <span className="self-start text-2xl text-zinc-500">
+                                                                -
+                                                            </span>
+                                                        )}
+
+                                                        <div className="flex flex-col items-center">
+                                                            <span className="text-2xl font-semibold">
+                                                                {item.value}
+                                                            </span>
+
+                                                            <span className="mt-1 text-xs text-zinc-500">
+                                                                {item.label}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <span className="text-2xl font-semibold">
+                                                {stat.value}
+                                            </span>
+                                        )}
                                     </div>
                                 </div>
                             ))}
