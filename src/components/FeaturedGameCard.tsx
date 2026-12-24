@@ -187,7 +187,7 @@ export default function FeaturedGameCard({
                     )}
 
                     {(game.season_type === 1 || game.season_type === 3) && (statusBadge) && (
-                        <div className="text-xs text-zinc-500 tracking-wide">
+                        <div className="text-xs text-zinc-500 tracking-wide mt-1">
                             {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
                         </div>
                     )}
