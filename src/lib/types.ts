@@ -33,6 +33,7 @@ export type Game = {
     // Game information
     game_id: string;
     league: string;
+    standings_type: "points" | "wins" | "win_percentage";
     date: string;
 
     month: number;
@@ -104,11 +105,13 @@ export type Game = {
     home_season_losses: number;
     home_season_win_pct: number;
     home_season_point_diff: number;
+    home_season_points: number | null;
 
     away_season_wins: number;
     away_season_losses: number;
     away_season_win_pct: number;
     away_season_point_diff: number;
+    away_season_points: number | null;
 
     // Badness
     home_win_badness: number;

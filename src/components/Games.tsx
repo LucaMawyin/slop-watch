@@ -962,9 +962,9 @@ function GamesContent() {
                 <p className="mt-4 text-red-400!">{error}</p>
             ) : displayGames.length === 0 ? (
                 <div className="mt-6 rounded-xl border border-zinc-800 bg-zinc-900 p-8 text-center">
-                    <p className="text-lg font-semibold">
+                    <span className="text-lg font-semibold">
                         No games found
-                    </p>
+                    </span>
 
                     <p className="mt-2 text-sm">
                         There are no upcoming games for this league.

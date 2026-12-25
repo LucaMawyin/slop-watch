@@ -91,7 +91,7 @@ export default function AutoFitText({
             <span
                 ref={textRef}
                 style={{ fontSize: `${fontSize}px` }}
-                className="block wrap-normal font-bold"
+                className="block wrap-normal font-bold w-fit min-w-0"
             >
                 {children}
             </span>

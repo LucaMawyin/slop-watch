@@ -44,7 +44,7 @@ export function formatRecord(game: Game, side: RecordSide) {
     return record.map(({ key, value }, index) => (
         <div key={key} className="flex items-center">
             {index > 0 && (
-                <span className="text-zinc-500">&nbsp;-&nbsp;</span>
+                <span className="whitespace-nowrap">&nbsp;-&nbsp;</span>
             )}
             <span>{value}</span>
         </div>

@@ -102,9 +102,9 @@ export default function FeaturedGames(props : {
                         p-8
                         text-center
                     ">
-                        <p className="font-medium">
+                        <span className="font-medium">
                             No live slop detected.
-                        </p>
+                        </span>
 
                         <p className="mt-2 text-sm text-zinc-500">
                             Nothing happening right now. Stay tuned.

@@ -4,21 +4,30 @@ export default function TeamSkeleton() {
             <div className="mx-auto max-w-5xl">
 
                 {/* TEAM STATS */}
-                <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                    {Array.from({ length: 4 }).map((_, i) => (
+                <section className="
+                    team-stats-grid
+                    auto-rows-fr
+                    rounded-xl
+                    overflow-hidden
+                    border
+                    border-zinc-800
+                ">
+                    {Array.from({ length: 6 }).map((_, i) => (
                         <div
                             key={i}
                             className="
-                                rounded-xl
-                                border
+                                flex
+                                flex-col
                                 border-zinc-800
                                 bg-zinc-900
                                 p-5
                             "
                         >
+                            {/* Label */}
                             <div className="h-3 w-16 rounded bg-zinc-800 skeleton-glow" />
 
-                            <div className="mt-3 h-8 w-24 rounded bg-zinc-800 skeleton-glow" />
+                            {/* Value */}
+                            <div className="my-auto mt-4 h-8 w-24 rounded bg-zinc-800 skeleton-glow" />
                         </div>
                     ))}
                 </section>

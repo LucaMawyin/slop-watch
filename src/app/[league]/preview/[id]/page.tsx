@@ -1,6 +1,7 @@
 "use client";
 
 import AddToCalendar from "@/components/AddToCalendar";
+import AutoFitText from "@/components/AutoFitText";
 import Badge from "@/components/Badge";
 import { useNotifications } from "@/components/NotificationProvider";
 import PreviewSkeleton from "@/components/PreviewSkeleton";
@@ -761,20 +762,64 @@ export default function PreviewPage({ params }: Props) {
                             </Link>
                         </div>
 
+                        {/* STANDING */}
+                        <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
+                                <div className="text-left font-semibold">
+                                    {game.home_standings ?? "-"}
+                                </div>
+
+                            <div className="text-center text-xs text-zinc-500">
+                                STANDING
+                            </div>
+
+                                <div className="text-right font-semibold">
+                                    {game.away_standings ?? "-"}
+                                </div>
+                        </div>
+
                         {/* RECORD */}
                         <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
-                            <div className="flex items-center justify-start font-semibold">
-                                {formatRecord(game, "home")}
-                            </div>
+                            <AutoFitText 
+                                maxFontSize={16}
+                                minFontSize={0}
+                                className="flex justify-start"
+                            >
+                                <span className="flex flex-row w-fit">
+                                    {formatRecord(game, "home")}
+                                </span>
+                            </AutoFitText>
 
                             <div className="text-center text-xs text-zinc-500">
                                 RECORD
                             </div>
 
-                            <div className="flex items-center justify-end font-semibold">
-                                {formatRecord(game, "away")}
-                            </div>
+                            <AutoFitText 
+                                maxFontSize={16}
+                                minFontSize={0}
+                                className="flex justify-end"
+                            >
+                                <span className="flex flex-row w-fit">
+                                    {formatRecord(game, "away")}
+                                </span>
+                            </AutoFitText>
                         </div>
+                                
+                        {/* TEAM POINTS */}
+                        {game.standings_type === "points" && (
+                            <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
+                                <div className="text-left font-semibold">
+                                    {game.home_season_points ?? "-"}
+                                </div>
+
+                                <div className="text-center text-xs text-zinc-500">
+                                    POINTS
+                                </div>
+
+                                <div className="text-left font-semibold">
+                                    {game.away_season_points ?? "-"}
+                                </div>
+                            </div>
+                        )}
 
                         {/* WIN % */}
                         <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">

@@ -744,7 +744,7 @@ export default function SportTeams({
                                                         },
                                                     {
                                                         label: "BADNESS",
-                                                        value: (team.team_badness * 100).toFixed(1),
+                                                        value: `${(team.team_badness * 100).toFixed(1)}%`,
                                                     },
                                                 ].map((stat) => (
                                                     <div 

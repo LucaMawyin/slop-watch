@@ -639,6 +639,12 @@ export default function TeamPage({ params }: Props) {
     const teamStats: TeamStat[] = team
         ? [
             {
+                label: "STANDING",
+                value: team.standing != null
+                    ? `#${team.standing}`
+                    : "—",
+            },
+            {
                 label: "RECORD",
                 value: "",
                 record: formatRecord(team.record),
@@ -650,12 +656,6 @@ export default function TeamPage({ params }: Props) {
                 }]
                 : []
             ),
-            {
-                label: "STANDING",
-                value: team.standing != null
-                    ? `#${team.standing}`
-                    : "—",
-            },
             {
                 label: "WIN %",
                 value: `${(team.win_pct * 100).toFixed(1)}%`,
@@ -740,63 +740,32 @@ export default function TeamPage({ params }: Props) {
 
                                     <div className="my-auto min-w-0">
                                         {stat.record ? (
-                                            <div
-                                                className="grid w-full max-w-full min-w-0 items-start"
-                                                style={{
-                                                    gridTemplateColumns: Array.from(
-                                                        { length: stat.record.length },
-                                                        (_, index) => index === 0
-                                                            ? "minmax(0, 1fr)"
-                                                            : "auto minmax(0, 1fr)"
-                                                    ).join(" "),
-                                                }}
-                                            >
-                                                {stat.record.map((item, index) => (
-                                                    <React.Fragment key={item.label}>
-                                                        {index > 0 && (
-                                                            <span
-                                                                className="px-1 pb-[100%] self-center text-zinc-500"
-                                                                style={{
-                                                                    gridColumn: index * 2,
-                                                                    gridRow: "1 / 3",
-                                                                }}
-                                                            >
-                                                                -
-                                                            </span>
-                                                        )}
-
-                                                        <div
-                                                            className="flex w-full min-w-0 flex-col"
-                                                            style={{
-                                                                gridColumn: index * 2 + 1,
-                                                                gridRow: "1 / 3",
-                                                            }}
+                                            <>
+                                                <AutoFitText 
+                                                    className="
+                                                        flex 
+                                                        flex-row 
+                                                        items-center
+                                                        whitespace-nowrap
+                                                    "
+                                                >
+                                                    {stat.record.map((item, index) => (
+                                                        <span
+                                                            key={item.label}
                                                         >
-                                                            <AutoFitText
-                                                                group={`record-values-${stat.label}`}
-                                                                minFontSize={10}
-                                                                maxFontSize={24}
-                                                                className="w-full min-w-0 text-center font-semibold"
-                                                            >
-                                                                {String(item.value)}
-                                                            </AutoFitText>
-
-                                                            <AutoFitText
-                                                                group={`record-labels-${stat.label}`}
-                                                                minFontSize={8}
-                                                                maxFontSize={12}
-                                                                className="w-full min-w-0 text-center text-zinc-500"
-                                                            >
-                                                                {item.label}
-                                                            </AutoFitText>
-                                                        </div>
-                                                    </React.Fragment>
-                                                ))}
-                                            </div>
+                                                            {index > 0 && (<span> - </span>)}
+                                                            <span>
+                                                                {item.value}
+                                                            </span>
+                                                            
+                                                        </span>
+                                                    ))}
+                                                </AutoFitText>
+                                            </>
                                         ) : (
-                                            <span className="text-2xl font-semibold">
+                                            <AutoFitText className="text-2xl font-semibold">
                                                 {stat.value}
-                                            </span>
+                                            </AutoFitText>
                                         )}
                                     </div>
                                 </div>
@@ -1000,7 +969,7 @@ export default function TeamPage({ params }: Props) {
                                         )
                                     })
                                 ) : (
-                                    <div className="p-6 text-zinc-500">
+                                    <div className="p-6 text-zinc-500 text-sm">
                                         No upcoming games.
                                     </div>
                                 )}
@@ -1082,7 +1051,7 @@ export default function TeamPage({ params }: Props) {
                                         );
                                     })
                                 ) : (
-                                    <div className="p-6 text-zinc-500">
+                                    <div className="p-6 text-zinc-500 text-sm">
                                         No recent games.
                                     </div>
                                 )}

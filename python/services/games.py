@@ -932,6 +932,9 @@ def get_games(
     historical = processed.copy()
     historical = historical.sort_values("date").copy()
 
+    if "status" not in historical.columns:
+        historical["status"] = encode_game_status("FINAL")
+
     # ---------------------------------
     # ENSURE FETCHED GAMES HAVE A SEASON
     # ---------------------------------
@@ -1232,184 +1235,188 @@ def get_games(
             get_points(away_outcome),
         )
 
-    if not historical.empty:
+    # ---------------------------------
+    # SEASON STATS AS OF EACH GAME
+    # ---------------------------------
 
-        historical = historical.sort_values("date").copy()
+    if not historical.empty and not fetched_games.empty:
 
-        current_season = historical.iloc[-1]["season"]
+        historical["date"] = pd.to_datetime(
+            historical["date"],
+            utc=True,
+            errors="coerce",
+        )
 
-        season_games = historical[
-            (historical["season"] == current_season)
-            & (
-                pd.to_numeric(
-                    historical["season_type"],
-                    errors="coerce",
-                ) == 2
-            )
+        historical["home_score"] = pd.to_numeric(
+            historical["home_score"],
+            errors="coerce",
+        )
+
+        historical["away_score"] = pd.to_numeric(
+            historical["away_score"],
+            errors="coerce",
+        )
+
+        historical["season_type"] = pd.to_numeric(
+            historical["season_type"],
+            errors="coerce",
+        )
+
+        historical["season"] = pd.to_numeric(
+            historical["season"],
+            errors="coerce",
+        )
+
+        fetched_games["season"] = pd.to_numeric(
+            fetched_games["season"],
+            errors="coerce",
+        )
+
+        completed_games = historical[
+            historical["status"].map(is_final_game_status)
+            & (historical["season_type"] == 2)
+            & historical["home_score"].notna()
+            & historical["away_score"].notna()
+            & historical["date"].notna()
         ].copy()
 
-        season_games["home_score"] = pd.to_numeric(
-            season_games["home_score"],
-            errors="coerce",
-        )
+        season_records = []
 
-        season_games["away_score"] = pd.to_numeric(
-            season_games["away_score"],
-            errors="coerce",
-        )
+        def initialize_team():
+            return {
+                **{outcome: 0 for outcome in outcomes},
+                "games_played": 0,
+                "points": 0,
+                "points_for": 0,
+                "points_against": 0,
+            }
 
-        season_games = season_games.dropna(
-            subset=["home_score", "away_score"]
-        )
+        for preview_id, target in fetched_games.iterrows():
 
-        for _, game in season_games.iterrows():
+            game_date = target["date"]
+            game_season = target["season"]
 
-            home_score = pd.to_numeric(
-                game["home_score"],
-                errors="coerce",
-            )
+            prior_games = completed_games[
+                (completed_games["season"] == game_season)
+                & (completed_games["date"] < game_date)
+            ]
 
-            away_score = pd.to_numeric(
-                game["away_score"],
-                errors="coerce",
-            )
+            stats = {}
 
-            if pd.isna(home_score) or pd.isna(away_score):
-                continue
+            for _, previous_game in prior_games.iterrows():
 
-            home_name = game["home_name"]
-            away_name = game["away_name"]
+                home_name = previous_game["home_name"]
+                away_name = previous_game["away_name"]
 
-            (
-                home_outcome,
-                away_outcome,
-                home_points,
-                away_points,
-            ) = get_outcome_and_points(
-                home_score,
-                away_score,
-                game,
-            )
+                home_score = previous_game["home_score"]
+                away_score = previous_game["away_score"]
 
-            def initialize_team():
-                return {
-                    **{outcome: 0 for outcome in outcomes},
-                    "games_played": 0,
-                    "points": 0,
-                    "points_for": 0,
-                    "points_against": 0,
-                }
-
-            home_stats = season_stats.setdefault(
-                home_name,
-                initialize_team(),
-            )
-
-            away_stats = season_stats.setdefault(
-                away_name,
-                initialize_team(),
-            )
-
-            home_stats["games_played"] += 1
-            away_stats["games_played"] += 1
-
-            if home_outcome is not None:
-                home_stats[home_outcome] += 1
-
-            if away_outcome is not None:
-                away_stats[away_outcome] += 1
-
-            home_stats["points"] += home_points
-            away_stats["points"] += away_points
-
-            home_stats["points_for"] += home_score
-            home_stats["points_against"] += away_score
-
-            away_stats["points_for"] += away_score
-            away_stats["points_against"] += home_score
-
-    # Build the configured home and away season-stat columns.
-    home_season_records = []
-    away_season_records = []
-
-    for team, stats in season_stats.items():
-
-        games_played = stats["games_played"]
-
-        common_stats = {
-            "season_games_played": games_played,
-            "season_points": stats["points"],
-            "season_win_pct": (
                 (
-                    stats["wins"]
-                    + stats.get("overtime_wins", 0)
-                    + stats.get("ties", 0) * 0.5
-                ) / games_played
-                if games_played > 0
-                else None
-            ),
-            "season_points_for": stats["points_for"],
-            "season_points_against": stats["points_against"],
-            "season_goal_difference": (
-                stats["points_for"] - stats["points_against"]
-            ),
-            "season_point_diff": (
-                (
-                    stats["points_for"] - stats["points_against"]
-                ) / games_played
-                if games_played > 0
-                else None
-            ),
-        }
+                    home_outcome,
+                    away_outcome,
+                    home_points,
+                    away_points,
+                ) = get_outcome_and_points(
+                    home_score,
+                    away_score,
+                    previous_game,
+                )
 
-        home_record = {"home_name": team}
-        away_record = {"away_name": team}
+                home_stats = stats.setdefault(
+                    home_name,
+                    initialize_team(),
+                )
 
-        for outcome in outcomes:
-            home_record[f"home_season_{outcome}"] = stats[outcome]
-            away_record[f"away_season_{outcome}"] = stats[outcome]
+                away_stats = stats.setdefault(
+                    away_name,
+                    initialize_team(),
+                )
 
-        for column, value in common_stats.items():
-            home_record[f"home_{column}"] = value
-            away_record[f"away_{column}"] = value
+                home_stats["games_played"] += 1
+                away_stats["games_played"] += 1
 
-        home_season_records.append(home_record)
-        away_season_records.append(away_record)
+                if home_outcome is not None:
+                    home_stats[home_outcome] += 1
 
-    season_feature_columns = [
-        *(f"season_{outcome}" for outcome in outcomes),
-        "season_games_played",
-        "season_points",
-        "season_win_pct",
-        "season_points_for",
-        "season_points_against",
-        "season_goal_difference",
-        "season_point_diff",
-    ]
+                if away_outcome is not None:
+                    away_stats[away_outcome] += 1
 
-    home_season = pd.DataFrame(
-        home_season_records,
-        columns=[
-            "home_name",
-            *(f"home_{column}" for column in season_feature_columns),
-        ],
-    )
+                home_stats["points"] += home_points
+                away_stats["points"] += away_points
 
-    away_season = pd.DataFrame(
-        away_season_records,
-        columns=[
-            "away_name",
-            *(f"away_{column}" for column in season_feature_columns),
-        ],
-    )
+                home_stats["points_for"] += home_score
+                home_stats["points_against"] += away_score
 
-    if not fetched_games.empty:
+                away_stats["points_for"] += away_score
+                away_stats["points_against"] += home_score
 
-        fetched_games = (
-            fetched_games
-            .merge(home_season, on="home_name", how="left")
-            .merge(away_season, on="away_name", how="left")
+            record = {"_preview_id": preview_id}
+
+            for side, team_name in [
+                ("home", target["home_name"]),
+                ("away", target["away_name"]),
+            ]:
+
+                team_stats = stats.get(
+                    team_name,
+                    initialize_team(),
+                )
+
+                games_played = team_stats["games_played"]
+
+                record[f"{side}_season_games_played"] = games_played
+                record[f"{side}_season_points"] = team_stats["points"]
+
+                record[f"{side}_season_win_pct"] = (
+                    (
+                        team_stats["wins"]
+                        + team_stats.get("overtime_wins", 0)
+                        + team_stats.get("ties", 0) * 0.5
+                    ) / games_played
+                    if games_played > 0
+                    else None
+                )
+
+                record[f"{side}_season_points_for"] = (
+                    team_stats["points_for"]
+                )
+
+                record[f"{side}_season_points_against"] = (
+                    team_stats["points_against"]
+                )
+
+                goal_difference = (
+                    team_stats["points_for"]
+                    - team_stats["points_against"]
+                )
+
+                record[f"{side}_season_goal_difference"] = goal_difference
+
+                record[f"{side}_season_point_diff"] = (
+                    goal_difference if games_played > 0 else None
+                )
+
+                for outcome in outcomes:
+                    record[f"{side}_season_{outcome}"] = (
+                        team_stats[outcome]
+                    )
+
+            season_records.append(record)
+
+        season_features = pd.DataFrame(season_records)
+
+        fetched_games["_preview_id"] = fetched_games.index
+
+        fetched_games = fetched_games.merge(
+            season_features,
+            on="_preview_id",
+            how="left",
         )
+
+        fetched_games = fetched_games.drop(
+            columns=["_preview_id"]
+        )
+
 
     # ---------------------------------
     # COMBINE PROCESSED W/ API
@@ -1445,6 +1452,21 @@ def get_games(
 
         result = fetched_games.combine_first(processed_games)
 
+
+        season_feature_columns = [
+            "season_games_played",
+            "season_points",
+            "season_win_pct",
+            "season_points_for",
+            "season_points_against",
+            "season_goal_difference",
+            "season_point_diff",
+            *[
+                f"season_{outcome}"
+                for outcome in outcomes
+            ],
+        ]
+
         pregame_columns = [
             "home_win_pct",
             "home_point_diff",
@@ -1470,10 +1492,22 @@ def get_games(
 
         for column in pregame_columns:
 
-            if column in processed_games.columns:
+            if column not in processed_games.columns:
+                continue
+
+            if column in {
+                f"{team}_{season_column}"
+                for team in ("home", "away")
+                for season_column in season_feature_columns
+            }:
+                result[column] = result[column].combine_first(
+                    processed_games[column]
+                )
+            else:
                 result[column] = processed_games[column].combine_first(
                     result[column]
                 )
+
 
         result = result.reset_index()
 

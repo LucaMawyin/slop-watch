@@ -12,7 +12,8 @@ from zoneinfo import ZoneInfo
 from config.sports import (
     SPORT_CONFIG,
     SPORT_LEAGUES,
-    GAME_FEATURES
+    GAME_FEATURES,
+    get_record_config,
 )
 from services.cache import (
     make_cache_key,
@@ -672,6 +673,7 @@ async def game(game_id: str, request: Request):
         result[column] = value
 
     result["league"] = league
+    result["standings_type"] = get_record_config(league)["standings_type"]
 
     result["home_recent_games"] = home_recent_games
     result["away_recent_games"] = away_recent_games

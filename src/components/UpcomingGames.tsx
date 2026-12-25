@@ -91,9 +91,9 @@ export default function UpcomingGames({
                     p-8
                     text-center
                 ">
-                    <p className="font-medium">
+                    <span className="font-medium">
                         No upcoming games found
-                    </p>
+                    </span>
 
                     <p className="mt-1 text-sm text-zinc-500">
                         Check back when more games are scheduled.

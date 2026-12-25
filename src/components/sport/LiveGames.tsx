@@ -101,9 +101,9 @@ export default function LiveGames({
                     p-8
                     text-center
                 ">
-                    <p className="font-medium">
+                    <span className="font-medium">
                         No live {name} games.
-                    </p>
+                    </span>
 
                     <p className="mt-2 text-sm text-zinc-500">
                         Nothing happening right now. Stay tuned.
