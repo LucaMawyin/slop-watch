@@ -610,6 +610,12 @@ def get_performance(
         .reset_index(drop=True)
     )
 
+    performance = performance.dropna(
+        subset=["team_id", "season", "date"]
+    ).copy()
+
+    performance["team_id"] = performance["team_id"].astype(str)
+
     # ---------------------------------
     # CLASSIFY GAME OUTCOMES
     # ---------------------------------
@@ -654,7 +660,7 @@ def get_performance(
 
     performance["game_points"] = performance["outcome"].map(
         lambda outcome: points_config.get(
-            outcome_point_keys[outcome],
+            outcome_point_keys.get(outcome),
             0,
         )
     )
@@ -712,7 +718,28 @@ def get_performance(
         wins / performance["season_games_played"].replace(0, pd.NA)
     ).fillna(0)
 
-    # Cumulative average scoring differential before current game
+    # ---------------------------------
+    # CUMULATIVE SCORING STATISTICS
+    # ---------------------------------
+
+    performance["season_score_for"] = (
+        performance.groupby(group_columns)["score"]
+        .transform(lambda x: x.cumsum().shift(1))
+        .fillna(0)
+    )
+
+    performance["season_score_against"] = (
+        performance.groupby(group_columns)["opponent_score"]
+        .transform(lambda x: x.cumsum().shift(1))
+        .fillna(0)
+    )
+
+    performance["season_goal_difference"] = (
+        performance["season_score_for"]
+        - performance["season_score_against"]
+    )
+
+    # Average scoring differential before current game
     performance["season_point_diff"] = (
         performance.groupby(group_columns)["point_diff"]
         .transform(

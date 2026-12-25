@@ -1144,9 +1144,13 @@ def get_games(
     def get_outcome_and_points(home_score, away_score, game):
         """Return each team's configured outcome and standings points."""
 
-        phase_detail = str(
-            game.get("phase_detail", "")
-        ).upper()
+        phase_detail_value = game.get("phase_detail")
+
+        phase_detail = (
+            str(phase_detail_value).upper()
+            if pd.notna(phase_detail_value)
+            else ""
+        )
 
         phase = pd.to_numeric(
             game.get("game_phase"),
@@ -1235,15 +1239,28 @@ def get_games(
         current_season = historical.iloc[-1]["season"]
 
         season_games = historical[
-            historical["season"] == current_season
+            (historical["season"] == current_season)
+            & (
+                pd.to_numeric(
+                    historical["season_type"],
+                    errors="coerce",
+                ) == 2
+            )
         ].copy()
 
-        season_games = season_games[
-            pd.to_numeric(
-                season_games["season_type"],
-                errors="coerce",
-            ) == 2
-        ].copy()
+        season_games["home_score"] = pd.to_numeric(
+            season_games["home_score"],
+            errors="coerce",
+        )
+
+        season_games["away_score"] = pd.to_numeric(
+            season_games["away_score"],
+            errors="coerce",
+        )
+
+        season_games = season_games.dropna(
+            subset=["home_score", "away_score"]
+        )
 
         for _, game in season_games.iterrows():
 
@@ -1323,12 +1340,25 @@ def get_games(
             "season_games_played": games_played,
             "season_points": stats["points"],
             "season_win_pct": (
-                stats["wins"] / games_played
+                (
+                    stats["wins"]
+                    + stats.get("overtime_wins", 0)
+                    + stats.get("ties", 0) * 0.5
+                ) / games_played
                 if games_played > 0
                 else None
             ),
-            "season_point_diff": (
+            "season_points_for": stats["points_for"],
+            "season_points_against": stats["points_against"],
+            "season_goal_difference": (
                 stats["points_for"] - stats["points_against"]
+            ),
+            "season_point_diff": (
+                (
+                    stats["points_for"] - stats["points_against"]
+                ) / games_played
+                if games_played > 0
+                else None
             ),
         }
 
@@ -1351,6 +1381,9 @@ def get_games(
         "season_games_played",
         "season_points",
         "season_win_pct",
+        "season_points_for",
+        "season_points_against",
+        "season_goal_difference",
         "season_point_diff",
     ]
 

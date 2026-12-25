@@ -36,6 +36,216 @@ PHASE_SLOP_BOOSTS = {
     GAME_PHASES["INTERMISSION"]: 0.00,
 }
 
+
+def calculate_game_standings(games, league):
+    config = get_record_config(league)
+
+    standings_type = config["standings_type"]
+    outcomes = config["outcomes"]
+    point_values = config["points"]
+
+    outcome_point_keys = {
+        "wins": "win",
+        "losses": "loss",
+        "ties": "tie",
+        "overtime_wins": "overtime_win",
+        "overtime_losses": "overtime_loss",
+    }
+
+    games = games.copy()
+
+    games["home_standings"] = pd.NA
+    games["away_standings"] = pd.NA
+
+    # Calculate each season independently
+    for season, season_games in games.groupby("season", sort=False):
+
+        teams = pd.unique(
+            pd.concat([
+                season_games["home_full_name"],
+                season_games["away_full_name"],
+            ]).dropna()
+        )
+
+        records = {
+            team: {
+                **{outcome: 0 for outcome in outcomes},
+                "games_played": 0,
+                "points": 0,
+                "points_for": 0,
+                "points_against": 0,
+            }
+            for team in teams
+        }
+
+        def get_ranks():
+            tiebreakers = config.get("tiebreakers", [])
+
+            field_map = {
+                "points": "points",
+                "wins": "wins",
+                "win_percentage": "win_pct",
+                "goal_difference": "goal_difference",
+                "goals_for": "points_for",
+            }
+
+            def sort_key(item):
+                team, record = item
+
+                games_played = record["games_played"]
+
+                values = {
+                    "points": record["points"],
+                    "wins": record.get("wins", 0),
+                    "win_percentage": (
+                        record.get("wins", 0) / games_played
+                        if games_played else 0
+                    ),
+                    "goal_difference": (
+                        record["points_for"] - record["points_against"]
+                    ),
+                    "goals_for": record["points_for"],
+                }
+
+                fields = tiebreakers or ["points", "goal_difference", "goals_for"]
+
+                return (
+                    *(-values[field] for field in fields if field in values),
+                    team.casefold(),
+                )
+
+            ordered = sorted(records.items(), key=sort_key)
+
+            ranks = {}
+            previous_key = None
+            current_rank = 0
+
+            for position, (team, record) in enumerate(ordered, start=1):
+                key = sort_key((team, record))[:-1]
+
+                if key != previous_key:
+                    current_rank = position
+                    previous_key = key
+
+                ranks[team] = current_rank
+
+            return ranks
+
+        # Process all games at same timestamp together
+        for date, date_games in season_games.groupby("date", sort=True):
+
+            # Capture rankings before any games at this timestamp
+            ranks = get_ranks()
+
+            for index, game in date_games.iterrows():
+                games.at[index, "home_standings"] = ranks.get(
+                    game["home_full_name"], pd.NA
+                )
+
+                games.at[index, "away_standings"] = ranks.get(
+                    game["away_full_name"], pd.NA
+                )
+
+            # Update standings only after assigning every game's ranks
+            for _, game in date_games.iterrows():
+
+                if game["season_type"] != 2:
+                    continue
+
+                home_score = game["home_score"]
+                away_score = game["away_score"]
+
+                if pd.isna(home_score) or pd.isna(away_score):
+                    continue
+
+                home = game["home_full_name"]
+                away = game["away_full_name"]
+
+                if home not in records or away not in records:
+                    continue
+
+                if home_score == away_score:
+                    if "ties" not in outcomes:
+                        continue
+
+                    home_outcome = "ties"
+                    away_outcome = "ties"
+
+                else:
+                    winner = (
+                        "home" if home_score > away_score else "away"
+                    )
+
+                    phase_detail = game.get("phase_detail")
+
+                    phase_detail = (
+                        str(phase_detail).upper()
+                        if pd.notna(phase_detail)
+                        else ""
+                    )
+
+                    game_phase = game.get("game_phase")
+
+                    is_overtime = (
+                        "OVERTIME" in phase_detail
+                        or "SHOOTOUT" in phase_detail
+                        or phase_detail in ("OT", "SO")
+                        or game_phase in (
+                            GAME_PHASES["OVERTIME"],
+                            GAME_PHASES["SHOOTOUT"],
+                        )
+                    )
+
+                    if is_overtime and "overtime_wins" in outcomes:
+                        winner_outcome = "overtime_wins"
+                    else:
+                        winner_outcome = "wins"
+
+                    if is_overtime and "overtime_losses" in outcomes:
+                        loser_outcome = "overtime_losses"
+                    else:
+                        loser_outcome = "losses"
+
+                    if winner == "home":
+                        home_outcome = winner_outcome
+                        away_outcome = loser_outcome
+                    else:
+                        home_outcome = loser_outcome
+                        away_outcome = winner_outcome
+
+                records[home]["points_for"] += home_score
+                records[home]["points_against"] += away_score
+
+                records[away]["points_for"] += away_score
+                records[away]["points_against"] += home_score
+
+                for team, outcome in (
+                    (home, home_outcome),
+                    (away, away_outcome),
+                ):
+                    records[team][outcome] += 1
+                    records[team]["games_played"] += 1
+
+                    point_key = outcome_point_keys[outcome]
+
+                    records[team]["points"] += point_values.get(
+                        point_key, 0
+                    )
+
+
+    games["home_standings"] = pd.to_numeric(
+        games["home_standings"],
+        errors="coerce",
+    ).astype("Int64")
+
+    games["away_standings"] = pd.to_numeric(
+        games["away_standings"],
+        errors="coerce",
+    ).astype("Int64")
+
+    return games
+
+
 def normalize_badness(value, min_value, max_value):
     normalized = (
         (value - min_value) /
@@ -148,6 +358,15 @@ def get_slop(league="nba", raw_path=None):
 
     games = games.sort_values("date").reset_index(drop=True)
 
+    # ---------------------------------
+    # PRE-GAME STANDINGS
+    # ---------------------------------
+
+    games = calculate_game_standings(
+        games=games,
+        league=league,
+    )
+
     team_playoff_wins = {}
 
     home_playoff_wins = []
@@ -177,7 +396,10 @@ def get_slop(league="nba", raw_path=None):
             pd.notna(game["away_score"])
         )
 
-        if game_completed and game["is_postseason"] == 1:
+        if (
+            game_completed
+            and game["season_type"] == 3
+        ):
 
             if game["home_score"] > game["away_score"]:
                 team_playoff_wins[home] = home_wins + 1
@@ -379,6 +601,7 @@ def get_slop(league="nba", raw_path=None):
                 )
 
                 if home_outcome is not None:
+
                     home_stats[home_outcome] += 1
                     away_stats[away_outcome] += 1
 
@@ -396,21 +619,6 @@ def get_slop(league="nba", raw_path=None):
 
                     team_season_stats[home] = home_stats
                     team_season_stats[away] = away_stats
-
-                home_stats["games_played"] += 1
-                away_stats["games_played"] += 1
-
-                home_stats["points"] += get_standings_points(home_outcome)
-                away_stats["points"] += get_standings_points(away_outcome)
-
-                home_stats["points_for"] += home_score
-                home_stats["points_against"] += away_score
-
-                away_stats["points_for"] += away_score
-                away_stats["points_against"] += home_score
-
-                team_season_stats[home] = home_stats
-                team_season_stats[away] = away_stats
 
             last_game_by_team[home] = game["game_id"]
             last_game_by_team[away] = game["game_id"]

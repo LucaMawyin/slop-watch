@@ -643,6 +643,19 @@ export default function TeamPage({ params }: Props) {
                 value: "",
                 record: formatRecord(team.record),
             },
+            ...(team.points != null
+                ? [{
+                    label: "POINTS",
+                    value: team.points,
+                }]
+                : []
+            ),
+            {
+                label: "STANDING",
+                value: team.standing != null
+                    ? `#${team.standing}`
+                    : "—",
+            },
             {
                 label: "WIN %",
                 value: `${(team.win_pct * 100).toFixed(1)}%`,
@@ -698,12 +711,11 @@ export default function TeamPage({ params }: Props) {
                     <>
 
                         {/* TEAM STATS */}
-                        <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                        <section className="grid grid-cols-3 lg:grid-cols-6">
                             {teamStats.map((stat, index) => (
                                 <div
                                     key={stat.label}
                                     className="
-                                        rounded-xl 
                                         border 
                                         border-zinc-800
                                         bg-zinc-900 p-5

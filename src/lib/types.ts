@@ -79,9 +79,11 @@ export type Game = {
     live_watchability: number | null;
 
     // Season performance
+    home_standings: number | null;
     home_win_pct: number;
     home_point_diff: number;
 
+    away_standings: number | null;
     away_win_pct: number;
     away_point_diff: number;
 
@@ -176,6 +178,8 @@ export type Team = {
     season: string;
 
     record: Record<string, number>;
+    points?: number | null;
+    standing: number | null;
 
     win_pct: number;
     point_diff: number;

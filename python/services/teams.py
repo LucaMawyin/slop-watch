@@ -45,6 +45,8 @@ def calculate_team_record(team_games, team_id, team_full_name, league):
     games_played = 0
     points = 0
     point_diff = 0
+    goals_for = 0
+    goals_against = 0
 
     for _, game in team_games.iterrows():
 
@@ -81,15 +83,21 @@ def calculate_team_record(team_games, team_id, team_full_name, league):
 
         games_played += 1
         point_diff += team_score - opponent_score
+        goals_for += team_score
+        goals_against += opponent_score
 
         # Determine outcome.
         if team_score == opponent_score:
             outcome = "ties" if "ties" in outcomes else None
 
         else:
-            phase_detail = str(
-                game.get("phase_detail", "")
-            ).upper()
+            phase_detail_value = game.get("phase_detail")
+
+            phase_detail = (
+                str(phase_detail_value).upper()
+                if pd.notna(phase_detail_value)
+                else ""
+            )
 
             game_phase = pd.to_numeric(
                 game.get("game_phase"),
@@ -130,7 +138,10 @@ def calculate_team_record(team_games, team_id, team_full_name, league):
             point_key = outcome_point_keys[outcome]
             points += point_values.get(point_key, 0)
 
-    wins = counts.get("wins", 0)
+    wins = (
+        counts.get("wins", 0)
+        + counts.get("overtime_wins", 0)
+    )
 
     win_pct = (
         wins / games_played
@@ -149,6 +160,8 @@ def calculate_team_record(team_games, team_id, team_full_name, league):
         "games_played": int(games_played),
         "win_pct": float(win_pct),
         "point_diff": int(point_diff),
+        "goals_for": int(goals_for),
+        "goals_against": int(goals_against),
     }
 
 
@@ -219,19 +232,37 @@ def get_teams(league, raw_path=None, processed_path=None):
 
     if league == "wnba":
 
-        df = df[
-            ~df["home_name"].str.contains(
+        all_star_mask = (
+            df["home_name"].str.contains(
                 r"Team Spoon|Team Coop",
                 case=False,
                 na=False,
             )
-            &
-            ~df["away_name"].str.contains(
+            |
+            df["away_name"].str.contains(
                 r"Team Spoon|Team Coop",
                 case=False,
                 na=False,
             )
-        ]
+        )
+
+        df = df[~all_star_mask].copy()
+
+        season_df = season_df[
+            ~(
+                season_df["home_name"].str.contains(
+                    r"Team Spoon|Team Coop",
+                    case=False,
+                    na=False,
+                )
+                |
+                season_df["away_name"].str.contains(
+                    r"Team Spoon|Team Coop",
+                    case=False,
+                    na=False,
+                )
+            )
+        ].copy()
 
     if df.empty:
         return []
@@ -464,6 +495,53 @@ def get_teams(league, raw_path=None, processed_path=None):
         keep="last",
     )
 
+    # ---------------------------------
+    # DETERMINE THE COMMON CURRENT SEASON
+    # ---------------------------------
+
+    # Only use completed regular-season games.
+    if "season_type" in completed_games.columns:
+        completed_regular_games = completed_games[
+            pd.to_numeric(
+                completed_games["season_type"],
+                errors="coerce",
+            ) == 2
+        ].copy()
+
+    elif "is_postseason" in completed_games.columns:
+        completed_regular_games = completed_games[
+            pd.to_numeric(
+                completed_games["is_postseason"],
+                errors="coerce",
+            ) == 0
+        ].copy()
+
+    else:
+        completed_regular_games = completed_games.copy()
+
+    if completed_regular_games.empty:
+        return []
+
+    current_season = completed_regular_games["season"].max()
+
+    # ---------------------------------
+    # KEEP ONLY TEAMS IN THE CURRENT SEASON
+    # ---------------------------------
+
+    current_season_schedule = season_df[
+        season_df["season"] == current_season
+    ]
+
+    active_team_ids = set(
+        current_season_schedule["home_id"].dropna().astype(str)
+    ) | set(
+        current_season_schedule["away_id"].dropna().astype(str)
+    )
+
+    teams = teams[
+        teams["id"].astype(str).isin(active_team_ids)
+    ].copy()
+
     team_stats = []
 
     for _, team in teams.iterrows():
@@ -480,25 +558,11 @@ def get_teams(league, raw_path=None, processed_path=None):
 
         if not team_games.empty:
 
-            latest_game = (
-                team_games
-                .sort_values("date", ascending=False)
-                .iloc[0]
-            )
-
-            season = latest_game["season"]
-
-            is_home = str(latest_game["home_id"]) == team_id
-
-            team_badness = pd.to_numeric(
-                latest_game[
-                    "home_badness" if is_home else "away_badness"
-                ],
-                errors="coerce",
-            )
+            # Every team uses the same season.
+            season = current_season
 
             season_games = team_games[
-                team_games["season"] == season
+                team_games["season"] == current_season
             ].copy()
 
             if "season_type" in season_games.columns:
@@ -516,6 +580,24 @@ def get_teams(league, raw_path=None, processed_path=None):
                         errors="coerce",
                     ) == 0
                 ].copy()
+
+            # Get badness from the team's latest game in this season.
+            if not season_games.empty:
+
+                latest_game = (
+                    season_games
+                    .sort_values("date", ascending=False)
+                    .iloc[0]
+                )
+
+                is_home = str(latest_game["home_id"]) == team_id
+
+                team_badness = pd.to_numeric(
+                    latest_game[
+                        "home_badness" if is_home else "away_badness"
+                    ],
+                    errors="coerce",
+                )
 
             record_stats = calculate_team_record(
                 season_games,
@@ -554,6 +636,11 @@ def get_teams(league, raw_path=None, processed_path=None):
 
     teams["league"] = league
 
+    standings_type = get_record_config(league).get(
+        "standings_type",
+        "win_percentage",
+    )
+
     result = teams[
         [
             "name",
@@ -562,12 +649,19 @@ def get_teams(league, raw_path=None, processed_path=None):
             "league",
             "record",
             "games_played",
+            "wins",
+            "losses",
             "points",
             "win_pct",
             "team_badness",
             "point_diff",
+            "goals_for",
+            "goals_against",
         ]
     ].to_dict(orient="records")
+
+    for team in result:
+        team["standings_type"] = standings_type
 
     print(
         f"[GET_TEAMS] {league.upper()} returned "
@@ -576,6 +670,113 @@ def get_teams(league, raw_path=None, processed_path=None):
     )
 
     return result
+
+
+def get_standings(league, raw_path=None, processed_path=None):
+
+    if league not in SPORT_CONFIG:
+        raise ValueError(f"Unknown league: {league}")
+
+    config = get_record_config(league)
+    standings_type = config.get("standings_type", "win_percentage")
+
+    # Reuse existing team calculations.
+    teams = get_teams(
+        league,
+        raw_path=raw_path,
+        processed_path=processed_path,
+    )
+
+    # ---------------------------------
+    # SORT STANDINGS
+    # ---------------------------------
+
+    tiebreakers = config.get("tiebreakers", [])
+
+    # Map config names to fields returned by get_teams()
+    field_map = {
+        "points": "points",
+        "goal_difference": "point_diff",
+        "goals_for": "goals_for",
+        "wins": "wins",
+        "win_percentage": "win_pct",
+        "point_diff": "point_diff",
+    }
+
+    def sort_value(team, field):
+        value = pd.to_numeric(
+            team.get(field),
+            errors="coerce",
+        )
+
+        return (
+            float(value)
+            if pd.notna(value)
+            else 0.0
+        )
+
+    if standings_type == "points":
+
+        # Use league specific configured tiebreakers
+        # Fall back to standard points order if none are configured
+        if not tiebreakers:
+            tiebreakers = [
+                "points",
+                "goal_difference",
+                "goals_for",
+            ]
+
+        sort_fields = [
+            field_map[field]
+            for field in tiebreakers
+            if field in field_map
+        ]
+
+        teams.sort(
+            key=lambda team: (
+                *(
+                    -sort_value(team, field)
+                    for field in sort_fields
+                ),
+                team["name"].casefold(),
+            )
+        )
+
+    elif standings_type == "wins":
+
+        teams.sort(
+            key=lambda team: (
+                -team["wins"],
+                -team["win_pct"],
+                -team["point_diff"],
+                team["name"].casefold(),
+            )
+        )
+
+    else:
+
+        teams.sort(
+            key=lambda team: (
+                -team["win_pct"],
+                -team["wins"],
+                -team["point_diff"],
+                team["name"].casefold(),
+            )
+        )
+
+
+    # ---------------------------------
+    # ASSIGN RANKS
+    # ---------------------------------
+
+    for rank, team in enumerate(teams, start=1):
+        team["rank"] = rank
+
+    return {
+        "league": league,
+        "standings_type": standings_type,
+        "teams": teams,
+    }
 
 
 def build_team_result(
@@ -587,6 +788,11 @@ def build_team_result(
     games,
 ):
     start_time = time.perf_counter()
+
+    standings_type = get_record_config(league).get(
+        "standings_type",
+        "win_percentage",
+    )
 
     processed = get_processed_data(processed_path)
 
@@ -679,6 +885,29 @@ def build_team_result(
         team_id,
         team_name,
         league,
+    )
+
+
+    # ---------------------------------
+    # GET CURRENT TEAM STANDING
+    # ---------------------------------
+
+    standings = get_standings(
+        league,
+        processed_path=processed_path,
+    )
+
+    team_standing = next(
+        (
+            team["rank"]
+            for team in standings["teams"]
+            if (
+                str(team["id"]) == str(team_id)
+                if team_id
+                else team["full_name"] == team_full_name
+            )
+        ),
+        None,
     )
 
     if team_games.empty:
@@ -909,6 +1138,7 @@ def build_team_result(
             "name": team_name,
             "full_name": team_full_name,
         },
+        "standing": team_standing,
         "team_badness": (
             float(team_badness)
             if pd.notna(team_badness)
@@ -916,6 +1146,7 @@ def build_team_result(
         ),
         "record": record_stats["record"],
         "league": league,
+        "standings_type": standings_type,
         "season": str(season) if season is not None else None,
         "win_pct": record_stats["win_pct"],
         "point_diff": record_stats["point_diff"],

@@ -212,6 +212,7 @@ export default function FeaturedGameCard({
                 flex 
                 justify-between 
                 items-center 
+                gap-2
                 text-xl
                 font-semibold
             ">
@@ -226,6 +227,7 @@ export default function FeaturedGameCard({
                         items-center
                         gap-3
                         link
+                        min-w-0
                     "
                 >
                     <TeamLogo
@@ -263,7 +265,7 @@ export default function FeaturedGameCard({
                         </div>
                     )
                     : (
-                        <span className="flex items-center text-sm text-zinc-500">
+                        <span className="flex items-center text-sm text-zinc-500 text-nowrap">
                             {formatRecord(game, "home")}
                         </span>
                     )
@@ -275,6 +277,7 @@ export default function FeaturedGameCard({
                 flex 
                 justify-between 
                 items-center 
+                gap-2
                 text-xl
                 font-semibold
             ">
@@ -289,6 +292,7 @@ export default function FeaturedGameCard({
                         items-center
                         gap-3
                         link
+                        min-w-0
                     "
                 >
                     <TeamLogo
@@ -326,7 +330,7 @@ export default function FeaturedGameCard({
                         </div>
                     )
                     : (
-                        <span className="flex items-center text-sm text-zinc-500">
+                        <span className="flex items-center text-sm text-zinc-500 text-nowrap">
                             {formatRecord(game, "away")}
                         </span>
                     )

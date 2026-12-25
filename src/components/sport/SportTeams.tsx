@@ -18,12 +18,15 @@ interface Team {
     full_name: string;
     id: string | number;
     league: string;
+    standings_type: "points" | "wins" | "win_percentage";
+    points: number | null;
     win_pct: number;
     team_badness: number;
     record: {
         wins: number;
         losses: number;
     };
+    rank: number | null;
 }
 
 const getVisibleCount = (grid: HTMLDivElement) => {
@@ -50,13 +53,63 @@ export default function SportTeams({
     const [showFilters, setShowFilters] = useState(false);
     const [loading, setLoading] = useState(true);
 
-    const [sortBy, setSortBy] = useState<
-        "alphabetical" | "win-percentage" | "badness"
-    >("alphabetical");
+    type SortOption =
+        | "alphabetical"
+        | "standing"
+        | "points"
+        | "win-percentage"
+        | "badness";
+
+    const [sortBy, setSortBy] = useState<SortOption>("alphabetical");
 
     const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
     const leagueKey = leagues.join(",");
+
+    const availableSortOptions: {
+        value: SortOption;
+        label: string;
+    }[] = [
+        { value: "alphabetical", label: "Alphabetical" },
+        { value: "standing", label: "Standing" },
+    ];
+
+    const allLeaguesHavePoints = teams.length > 0 &&
+        leagues.every((league) =>
+            teams.some(
+                (team) =>
+                    team.league === league &&
+                    team.standings_type === "points"
+            )
+        );
+
+    const allLeaguesHaveWinPercentage = teams.length > 0 &&
+        leagues.every((league) =>
+            teams.some(
+                (team) =>
+                    team.league === league &&
+                    team.standings_type !== "points"
+            )
+        );
+
+    if (allLeaguesHavePoints) {
+        availableSortOptions.push({
+            value: "points",
+            label: "Points",
+        });
+    }
+
+    if (allLeaguesHaveWinPercentage) {
+        availableSortOptions.push({
+            value: "win-percentage",
+            label: "Win %",
+        });
+    }
+
+    availableSortOptions.push({
+        value: "badness",
+        label: "Badness",
+    });
 
     useEffect(() => {
         const controller = new AbortController();
@@ -162,12 +215,28 @@ export default function SportTeams({
         const sortedTeams = [...leagueTeams].sort((a, b) => {
             let comparison = 0;
 
-            if (sortBy === "alphabetical") {
-                comparison = a.full_name.localeCompare(b.full_name);
-            } else if (sortBy === "win-percentage") {
-                comparison = a.win_pct - b.win_pct;
-            } else if (sortBy === "badness") {
-                comparison = a.team_badness - b.team_badness;
+            switch (sortBy) {
+                case "alphabetical":
+                    comparison = a.full_name.localeCompare(b.full_name);
+                    break;
+
+                case "standing":
+                    comparison =
+                        (a.rank ?? Infinity) - (b.rank ?? Infinity);
+                    break;
+
+                case "points":
+                    comparison =
+                        (a.points ?? -Infinity) - (b.points ?? -Infinity);
+                    break;
+
+                case "win-percentage":
+                    comparison = a.win_pct - b.win_pct;
+                    break;
+
+                case "badness":
+                    comparison = a.team_badness - b.team_badness;
+                    break;
             }
 
             if (comparison === 0) {
@@ -279,6 +348,7 @@ export default function SportTeams({
 
                         const data: {
                             record: Team["record"];
+                            points: number;
                             win_pct: number;
                             team_badness: number;
                         } = await response.json();
@@ -292,6 +362,7 @@ export default function SportTeams({
                                     ? {
                                         ...currentTeam,
                                         record: data.record,
+                                        points: data.points,
                                         win_pct: data.win_pct,
                                         team_badness: data.team_badness,
                                     }
@@ -438,10 +509,7 @@ export default function SportTeams({
                             <select
                                 value={sortBy}
                                 onChange={(e) => {
-                                    const value = e.target.value as
-                                        | "alphabetical"
-                                        | "win-percentage"
-                                        | "badness";
+                                    const value = e.target.value as SortOption;
 
                                     setSortBy(value);
                                     setSortDirection(
@@ -465,9 +533,11 @@ export default function SportTeams({
                                     sm:w-auto
                                 "
                             >
-                                <option value="alphabetical">Alphabetical</option>
-                                <option value="win-percentage">Win %</option>
-                                <option value="badness">Badness</option>
+                                {availableSortOptions.map((option) => (
+                                    <option key={option.value} value={option.value}>
+                                        {option.label}
+                                    </option>
+                                ))}
                             </select>
 
                             <ChevronDown
@@ -660,13 +730,18 @@ export default function SportTeams({
                                             ">
                                                 {[
                                                     {
-                                                        label: "RECORD",
-                                                        value: `${team.record.wins}-${team.record.losses}`,
+                                                        label: "STANDING",
+                                                        value: team.rank?.toString() ?? "—",
                                                     },
-                                                    {
-                                                        label: "WIN %",
-                                                        value: `${(team.win_pct * 100).toFixed(1)}%`,
-                                                    },
+                                                    team.standings_type === "points"
+                                                        ? {
+                                                            label: "POINTS",
+                                                            value: team.points?.toString() ?? "—",
+                                                        }
+                                                        : {
+                                                            label: "WIN %",
+                                                            value: `${(team.win_pct * 100).toFixed(1)}%`,
+                                                        },
                                                     {
                                                         label: "BADNESS",
                                                         value: (team.team_badness * 100).toFixed(1),

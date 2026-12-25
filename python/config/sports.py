@@ -927,6 +927,10 @@ SPORT_RECORD_CONFIG = {
 
 LEAGUE_RECORD_CONFIG = {
 
+    # ---------------------------------
+    # HOCKEY
+    # ---------------------------------
+
     "pwhl": {
         "standings_type": "points",
         "outcomes": ["wins", "losses", "overtime_wins", "overtime_losses"],
@@ -936,6 +940,69 @@ LEAGUE_RECORD_CONFIG = {
             "overtime_win": 2,
             "overtime_loss": 1,
         },
+    },
+
+    # ---------------------------------
+    # SOCCER
+    # ---------------------------------
+
+    "epl": {
+        "standings_type": "points",
+        "tiebreakers": [
+            "points",
+            "goal_difference",
+            "goals_for",
+        ],
+    },
+
+    "bundesliga": {
+        "standings_type": "points",
+        "tiebreakers": [
+            "points",
+            "goal_difference",
+            "goals_for",
+        ],
+    },
+
+    "ligue_1": {
+        "standings_type": "points",
+        "tiebreakers": [
+            "points",
+            "goal_difference",
+            "goals_for",
+        ],
+    },
+
+    "laliga": {
+        "standings_type": "points",
+        "tiebreakers": [
+            "points",
+            "head_to_head_points",
+            "head_to_head_goal_difference",
+            "goal_difference",
+            "goals_for",
+        ],
+    },
+
+    "serie_a": {
+        "standings_type": "points",
+        "tiebreakers": [
+            "points",
+            "head_to_head_points",
+            "head_to_head_goal_difference",
+            "goal_difference",
+            "goals_for",
+        ],
+    },
+
+    "mls": {
+        "standings_type": "points",
+        "tiebreakers": [
+            "points",
+            "wins",
+            "goal_difference",
+            "goals_for",
+        ],
     },
 }
 
@@ -1034,6 +1101,10 @@ GAME_FEATURES = [
 
     # Season record
     *get_record_features(),
+
+    # Standings
+    "home_standings",
+    "away_standings",
 
     # Badness
     "home_win_badness",

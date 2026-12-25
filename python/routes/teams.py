@@ -33,10 +33,11 @@ from services.slugify import (
     unslugify
 )
 from services.teams import (
-    acquire_team_refresh_slot, 
+    acquire_team_refresh_slot,
     build_team_result,
     get_teams,
-    TEAM_REFRESH_SEMAPHORE
+    get_standings,
+    TEAM_REFRESH_SEMAPHORE,
 )
 
 
@@ -88,11 +89,12 @@ def teams(request: Request):
     )
     log("Dataset paths")
 
-    result = get_teams(
+    result = get_standings(
         league,
         raw_path=raw_path,
         processed_path=processed_path,
-    )
+    )["teams"]
+    
     log("get_teams completed")
 
     cache_result(request, cache_key, result)
@@ -102,6 +104,45 @@ def teams(request: Request):
     log("Response serialization")
 
     return response
+
+
+def standings(league: str, request: Request):
+
+    if league not in SPORT_CONFIG:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Unknown league: {league}"}
+        )
+
+    version = request.state.cache_version
+
+    cache_key = make_cache_key(
+        "standings",
+        version,
+        {
+            "league": league,
+        },
+    )
+
+    cached = get_cached(cache_key)
+
+    if cached is not None:
+        return cached_response(cached)
+
+    raw_path, processed_path = get_dataset_paths(
+        league,
+        request.state.dataset_slot,
+    )
+
+    result = get_standings(
+        league,
+        raw_path=raw_path,
+        processed_path=processed_path,
+    )
+
+    cache_result(request, cache_key, result)
+
+    return cached_response(result)
 
 
 async def team(league: str, team_slug: str, request: Request):
