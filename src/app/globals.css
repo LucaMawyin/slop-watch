@@ -194,3 +194,69 @@ main{
     display: inline-block;
     animation: score-update 1250ms ease-in-out;
 }
+
+.team-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.team-stats-grid > div {
+    border-right: 1px solid rgb(39 39 42);
+    border-bottom: 1px solid rgb(39 39 42);
+}
+
+/* 2 columns */
+.team-stats-grid > div:nth-child(2n) {
+    border-right: none;
+}
+
+.team-stats-grid > div:nth-last-child(-n + 2) {
+    border-bottom: none;
+}
+
+/* 3 columns */
+@media (min-width: 768px) {
+    .team-stats-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .team-stats-grid > div:nth-child(2n) {
+        border-right: 1px solid rgb(39 39 42);
+    }
+
+    .team-stats-grid > div:nth-child(3n) {
+        border-right: none;
+    }
+
+    .team-stats-grid > div:nth-last-child(-n + 2) {
+        border-bottom: 1px solid rgb(39 39 42);
+    }
+
+    .team-stats-grid > div:nth-last-child(-n + 3) {
+        border-bottom: none;
+    }
+}
+
+/* 6 columns */
+@media (min-width: 1024px) {
+    .team-stats-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .team-stats-grid > div:nth-child(3n) {
+        border-right: 1px solid rgb(39 39 42);
+    }
+
+    .team-stats-grid > div:nth-child(6n) {
+        border-right: none;
+    }
+
+    .team-stats-grid > div:nth-last-child(-n + 3) {
+        border-bottom: 1px solid rgb(39 39 42);
+    }
+
+    .team-stats-grid > div:nth-last-child(-n + 6) {
+        border-bottom: none;
+    }
+}
+

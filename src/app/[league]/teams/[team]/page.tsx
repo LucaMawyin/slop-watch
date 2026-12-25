@@ -15,7 +15,7 @@ import { Game, GAME_PHASES, GAME_STATUSES, LiveScore, Team } from "@/lib/types";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { use, useEffect, useRef, useState } from "react";
+import React, { use, useEffect, useRef, useState } from "react";
 
 type Props = {
     params: Promise<{
@@ -711,18 +711,25 @@ export default function TeamPage({ params }: Props) {
                     <>
 
                         {/* TEAM STATS */}
-                        <section className="grid grid-cols-3 lg:grid-cols-6">
+                        <section className="
+                            team-stats-grid 
+                            auto-rows-fr
+                            rounded-xl 
+                            overflow-hidden
+                            border
+                            border-zinc-800
+                        ">
                             {teamStats.map((stat, index) => (
                                 <div
                                     key={stat.label}
-                                    className="
-                                        border 
+                                    className={`
                                         border-zinc-800
-                                        bg-zinc-900 p-5
+                                        bg-zinc-900 
+                                        p-5
                                         game-fade-up
                                         flex
                                         flex-col
-                                    "
+                                    `}
                                     style={{
                                         animationDelay: `${Math.min(index * 50, 400)}ms`,
                                     }}
@@ -731,27 +738,59 @@ export default function TeamPage({ params }: Props) {
                                         {stat.label}
                                     </div>
 
-                                    <div className="my-auto">
+                                    <div className="my-auto min-w-0">
                                         {stat.record ? (
-                                            <div className="flex items-start gap-3">
+                                            <div
+                                                className="grid w-full max-w-full min-w-0 items-start"
+                                                style={{
+                                                    gridTemplateColumns: Array.from(
+                                                        { length: stat.record.length },
+                                                        (_, index) => index === 0
+                                                            ? "minmax(0, 1fr)"
+                                                            : "auto minmax(0, 1fr)"
+                                                    ).join(" "),
+                                                }}
+                                            >
                                                 {stat.record.map((item, index) => (
-                                                    <div key={item.label} className="flex items-center gap-3">
+                                                    <React.Fragment key={item.label}>
                                                         {index > 0 && (
-                                                            <span className="self-start text-2xl text-zinc-500">
+                                                            <span
+                                                                className="px-1 pb-[100%] self-center text-zinc-500"
+                                                                style={{
+                                                                    gridColumn: index * 2,
+                                                                    gridRow: "1 / 3",
+                                                                }}
+                                                            >
                                                                 -
                                                             </span>
                                                         )}
 
-                                                        <div className="flex flex-col items-center">
-                                                            <span className="text-2xl font-semibold">
-                                                                {item.value}
-                                                            </span>
+                                                        <div
+                                                            className="flex w-full min-w-0 flex-col"
+                                                            style={{
+                                                                gridColumn: index * 2 + 1,
+                                                                gridRow: "1 / 3",
+                                                            }}
+                                                        >
+                                                            <AutoFitText
+                                                                group={`record-values-${stat.label}`}
+                                                                minFontSize={10}
+                                                                maxFontSize={24}
+                                                                className="w-full min-w-0 text-center font-semibold"
+                                                            >
+                                                                {String(item.value)}
+                                                            </AutoFitText>
 
-                                                            <span className="mt-1 text-xs text-zinc-500">
+                                                            <AutoFitText
+                                                                group={`record-labels-${stat.label}`}
+                                                                minFontSize={8}
+                                                                maxFontSize={12}
+                                                                className="w-full min-w-0 text-center text-zinc-500"
+                                                            >
                                                                 {item.label}
-                                                            </span>
+                                                            </AutoFitText>
                                                         </div>
-                                                    </div>
+                                                    </React.Fragment>
                                                 ))}
                                             </div>
                                         ) : (

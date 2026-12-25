@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -7,15 +8,18 @@ type AutoFitTextProps = {
     minFontSize?: number;
     maxFontSize?: number;
     className?: string;
+    group?: string;
 };
+
+const groupSizes = new Map<string, Set<(size: number) => void>>();
 
 export default function AutoFitText({
     children,
     minFontSize = 14,
     maxFontSize = 36,
     className = "",
+    group,
 }: AutoFitTextProps) {
-
     const [fontSize, setFontSize] = useState(maxFontSize);
     const containerRef = useRef<HTMLDivElement>(null);
     const textRef = useRef<HTMLSpanElement>(null);
@@ -26,9 +30,19 @@ export default function AutoFitText({
 
         if (!container || !text) return;
 
+        let groupCallbacks: Set<(size: number) => void> | undefined;
+
+        if (group) {
+            if (!groupSizes.has(group)) {
+                groupSizes.set(group, new Set());
+            }
+
+            groupCallbacks = groupSizes.get(group)!;
+            groupCallbacks.add(setFontSize);
+        }
+
         const resizeText = () => {
             const availableWidth = container.clientWidth;
-
             if (!availableWidth) return;
 
             let low = minFontSize;
@@ -37,7 +51,6 @@ export default function AutoFitText({
 
             while (low <= high) {
                 const mid = Math.floor((low + high) / 2);
-
                 text.style.fontSize = `${mid}px`;
 
                 if (text.scrollWidth <= availableWidth) {
@@ -48,17 +61,30 @@ export default function AutoFitText({
                 }
             }
 
-            setFontSize(best);
+            if (groupCallbacks) {
+                groupCallbacks.forEach(callback => callback(best));
+            } else {
+                setFontSize(best);
+            }
         };
 
         const observer = new ResizeObserver(resizeText);
-
         observer.observe(container);
 
         resizeText();
 
-        return () => observer.disconnect();
-    }, [children, minFontSize, maxFontSize]);
+        return () => {
+            observer.disconnect();
+
+            if (groupCallbacks) {
+                groupCallbacks.delete(setFontSize);
+
+                if (groupCallbacks.size === 0) {
+                    groupSizes.delete(group!);
+                }
+            }
+        };
+    }, [children, minFontSize, maxFontSize, group]);
 
     return (
         <div ref={containerRef} className={`w-full min-w-0 ${className}`}>
