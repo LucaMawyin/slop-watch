@@ -39,6 +39,9 @@ from services.games import (
     enqueue_completed_game,
     encode_game_status
 )
+from services.teams import (
+    get_pregame_team_standings
+)
 from services.live import (
     get_live_score,
 )
@@ -520,6 +523,28 @@ async def game(game_id: str, request: Request):
         game["date"]
     ).tz_convert("UTC")
 
+    # ---------------------------------
+    # GET PREGAME TEAM STANDINGS
+    # ---------------------------------
+
+    pregame_standings = {
+        "home_standings": None,
+        "away_standings": None,
+    }
+
+    if pd.notna(game.get("season")):
+
+        pregame_standings = get_pregame_team_standings(
+            league=league,
+            processed=processed,
+            game_date=current_game_date,
+            season=game["season"],
+            home_id=game.get("home_id"),
+            away_id=game.get("away_id"),
+            home_full_name=game.get("home_full_name"),
+            away_full_name=game.get("away_full_name"),
+        )
+
     home_recent_games = (
         processed[
             (
@@ -674,6 +699,9 @@ async def game(game_id: str, request: Request):
 
     result["league"] = league
     result["standings_type"] = get_record_config(league)["standings_type"]
+
+    result["home_standings"] = pregame_standings["home_standings"]
+    result["away_standings"] = pregame_standings["away_standings"]
 
     result["home_recent_games"] = home_recent_games
     result["away_recent_games"] = away_recent_games

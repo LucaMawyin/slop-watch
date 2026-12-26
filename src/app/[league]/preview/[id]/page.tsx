@@ -777,6 +777,23 @@ export default function PreviewPage({ params }: Props) {
                                 </div>
                         </div>
 
+                        {/* TEAM POINTS */}
+                        {game.standings_type === "points" && (
+                            <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
+                                <div className="text-left font-semibold">
+                                    {game.home_season_points ?? "-"}
+                                </div>
+
+                                <div className="text-center text-xs text-zinc-500">
+                                    POINTS
+                                </div>
+
+                                <div className="text-right font-semibold">
+                                    {game.away_season_points ?? "-"}
+                                </div>
+                            </div>
+                        )}
+
                         {/* RECORD */}
                         <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
                             <AutoFitText 
@@ -803,23 +820,6 @@ export default function PreviewPage({ params }: Props) {
                                 </span>
                             </AutoFitText>
                         </div>
-                                
-                        {/* TEAM POINTS */}
-                        {game.standings_type === "points" && (
-                            <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
-                                <div className="text-left font-semibold">
-                                    {game.home_season_points ?? "-"}
-                                </div>
-
-                                <div className="text-center text-xs text-zinc-500">
-                                    POINTS
-                                </div>
-
-                                <div className="text-left font-semibold">
-                                    {game.away_season_points ?? "-"}
-                                </div>
-                            </div>
-                        )}
 
                         {/* WIN % */}
                         <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
@@ -836,23 +836,8 @@ export default function PreviewPage({ params }: Props) {
                             </div>
                         </div>
 
-                        {/* BADNESS */}
-                        <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
-                            <div className="text-left font-semibold">
-                                {(game.home_badness * 100).toFixed(1)}%
-                            </div>
-
-                            <div className="text-center text-xs text-zinc-500">
-                                BADNESS
-                            </div>
-
-                            <div className="text-right font-semibold">
-                                {(game.away_badness * 100).toFixed(1)}%
-                            </div>
-                        </div>
-
                         {/* POINT DIFF */}
-                        <div className="grid grid-cols-3 items-center p-5">
+                        <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
                             <div className="text-left font-semibold">
                                 {(game.home_season_point_diff ?? 0) >= 0
                                     ? `+${game.home_season_point_diff ?? 0}`
@@ -867,6 +852,21 @@ export default function PreviewPage({ params }: Props) {
                                 {(game.away_season_point_diff ?? 0) >= 0
                                     ? `+${game.away_season_point_diff ?? 0}`
                                     : game.away_season_point_diff ?? 0}
+                            </div>
+                        </div>
+
+                        {/* BADNESS */}
+                        <div className="grid grid-cols-3 items-center p-5">
+                            <div className="text-left font-semibold">
+                                {(game.home_badness * 100).toFixed(1)}%
+                            </div>
+
+                            <div className="text-center text-xs text-zinc-500">
+                                BADNESS
+                            </div>
+
+                            <div className="text-right font-semibold">
+                                {(game.away_badness * 100).toFixed(1)}%
                             </div>
                         </div>
 

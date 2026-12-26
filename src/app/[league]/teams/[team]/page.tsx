@@ -195,6 +195,8 @@ function GameStats(
             <div className="
                 text-center
                 flex 
+                flex-col
+                sm:flex-row
                 justify-center
                 gap-4
             ">
@@ -653,7 +655,7 @@ export default function TeamPage({ params }: Props) {
                 ? [{
                     label: "POINTS",
                     value: team.points,
-                }]
+                }]  
                 : []
             ),
             {
@@ -725,7 +727,7 @@ export default function TeamPage({ params }: Props) {
                                     className={`
                                         border-zinc-800
                                         bg-zinc-900 
-                                        p-5
+                                        p-4
                                         game-fade-up
                                         flex
                                         flex-col
@@ -734,7 +736,7 @@ export default function TeamPage({ params }: Props) {
                                         animationDelay: `${Math.min(index * 50, 400)}ms`,
                                     }}
                                 >
-                                    <div className={`text-xs text-zinc-500 ${stat.record && "mb-2"}`}>
+                                    <div className={`text-xs text-zinc-500 mb-1`}>
                                         {stat.label}
                                     </div>
 
@@ -742,6 +744,7 @@ export default function TeamPage({ params }: Props) {
                                         {stat.record ? (
                                             <>
                                                 <AutoFitText 
+                                                    maxFontSize={24}
                                                     className="
                                                         flex 
                                                         flex-row 
@@ -763,7 +766,10 @@ export default function TeamPage({ params }: Props) {
                                                 </AutoFitText>
                                             </>
                                         ) : (
-                                            <AutoFitText className="text-2xl font-semibold">
+                                            <AutoFitText 
+                                                maxFontSize={24}
+                                                className="text-2xl font-semibold"
+                                            >
                                                 {stat.value}
                                             </AutoFitText>
                                         )}

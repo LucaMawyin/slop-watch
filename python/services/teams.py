@@ -779,6 +779,272 @@ def get_standings(league, raw_path=None, processed_path=None):
     }
 
 
+def get_pregame_team_standings(
+    league,
+    processed,
+    game_date,
+    season,
+    home_id,
+    away_id,
+    home_full_name,
+    away_full_name,
+):
+    config = get_record_config(league)
+    standings_type = config.get("standings_type", "win_percentage")
+
+    df = processed.copy()
+
+    # ---------------------------------
+    # NORMALIZE DATA
+    # ---------------------------------
+
+    df["date"] = pd.to_datetime(
+        df["date"],
+        utc=True,
+        errors="coerce",
+    )
+
+    df["season"] = pd.to_numeric(
+        df["season"],
+        errors="coerce",
+    )
+
+    df["home_score"] = pd.to_numeric(
+        df["home_score"],
+        errors="coerce",
+    )
+
+    df["away_score"] = pd.to_numeric(
+        df["away_score"],
+        errors="coerce",
+    )
+
+    for column in ("home_id", "away_id"):
+        if column in df.columns:
+            df[column] = (
+                df[column]
+                .astype("string")
+                .str.strip()
+            )
+
+    kickoff = pd.Timestamp(game_date)
+
+    if kickoff.tzinfo is None:
+        kickoff = kickoff.tz_localize("UTC")
+    else:
+        kickoff = kickoff.tz_convert("UTC")
+
+    # ---------------------------------
+    # ONLY GAMES BEFORE THIS FIXTURE
+    # ---------------------------------
+
+    season_games = df[
+        (df["season"] == float(season))
+        & (df["date"] < kickoff)
+        & df["home_score"].notna()
+        & df["away_score"].notna()
+    ].copy()
+
+    # Only regular-season games count toward regular-season standings.
+    if "season_type" in season_games.columns:
+        season_games = season_games[
+            pd.to_numeric(
+                season_games["season_type"],
+                errors="coerce",
+            ) == 2
+        ].copy()
+
+    elif "is_postseason" in season_games.columns:
+        season_games = season_games[
+            pd.to_numeric(
+                season_games["is_postseason"],
+                errors="coerce",
+            ) == 0
+        ].copy()
+
+    # Require final game marker when status is available
+    if "status" in season_games.columns:
+        status_text = (
+            season_games["status"]
+            .astype("string")
+            .str.upper()
+            .str.strip()
+        )
+
+        status_numeric = pd.to_numeric(
+            season_games["status"],
+            errors="coerce",
+        )
+
+        final_mask = (
+            status_text.isin(["FINAL", "COMPLETED", "STATUS_FINAL"])
+            | (status_numeric == 2)
+        )
+
+        if "actual_slop" in season_games.columns:
+            final_mask |= (
+                status_text.isna()
+                & season_games["actual_slop"].notna()
+            )
+
+        season_games = season_games[final_mask].copy()
+
+    elif "actual_slop" in season_games.columns:
+        season_games = season_games[
+            season_games["actual_slop"].notna()
+        ].copy()
+
+    # Prevent duplicate games from affecting records
+    season_games = season_games.drop_duplicates(
+        subset=["game_id"],
+        keep="last",
+    )
+
+    # ---------------------------------
+    # COLLECT TEAMS IN THIS SEASON
+    # ---------------------------------
+
+    teams = {}
+
+    for _, row in season_games.iterrows():
+        for side in ("home", "away"):
+            team_id = row.get(f"{side}_id")
+            full_name = row.get(f"{side}_full_name")
+
+            if pd.isna(team_id):
+                continue
+
+            team_id = str(team_id).strip()
+
+            if not team_id:
+                continue
+
+            teams[team_id] = (
+                str(full_name)
+                if pd.notna(full_name)
+                else team_id
+            )
+
+    # Include the two teams in requested fixture even if
+    # neither has played a game yet this season
+    for team_id, full_name in (
+        (home_id, home_full_name),
+        (away_id, away_full_name),
+    ):
+        if pd.notna(team_id):
+            teams[str(team_id).strip()] = str(full_name)
+
+    # ---------------------------------
+    # CALCULATE RECORDS
+    # ---------------------------------
+
+    standings = []
+
+    for team_id, full_name in teams.items():
+
+        record = calculate_team_record(
+            season_games,
+            team_id,
+            full_name,
+            league,
+        )
+
+        standings.append({
+            "id": team_id,
+            "name": full_name,
+            **record,
+        })
+
+    # ---------------------------------
+    # SORT USING LEAGUE CONFIG
+    # ---------------------------------
+
+    tiebreakers = config.get("tiebreakers", [])
+
+    field_map = {
+        "points": "points",
+        "goal_difference": "point_diff",
+        "goals_for": "goals_for",
+        "wins": "wins",
+        "win_percentage": "win_pct",
+        "point_diff": "point_diff",
+    }
+
+    def sort_value(team, field):
+        value = pd.to_numeric(
+            team.get(field),
+            errors="coerce",
+        )
+
+        return float(value) if pd.notna(value) else 0.0
+
+    if standings_type == "points":
+
+        if not tiebreakers:
+            tiebreakers = [
+                "points",
+                "goal_difference",
+                "goals_for",
+            ]
+
+        sort_fields = [
+            field_map[field]
+            for field in tiebreakers
+            if field in field_map
+        ]
+
+        standings.sort(
+            key=lambda team: (
+                *(
+                    -sort_value(team, field)
+                    for field in sort_fields
+                ),
+                team["name"].casefold(),
+            )
+        )
+
+    elif standings_type == "wins":
+
+        standings.sort(
+            key=lambda team: (
+                -sort_value(team, "wins"),
+                -sort_value(team, "win_pct"),
+                -sort_value(team, "point_diff"),
+                team["name"].casefold(),
+            )
+        )
+
+    else:
+
+        standings.sort(
+            key=lambda team: (
+                -sort_value(team, "win_pct"),
+                -sort_value(team, "wins"),
+                -sort_value(team, "point_diff"),
+                team["name"].casefold(),
+            )
+        )
+
+    # ---------------------------------
+    # ASSIGN RANKS
+    # ---------------------------------
+
+    ranks = {
+        team["id"]: rank
+        for rank, team in enumerate(standings, start=1)
+    }
+
+    return {
+        "home_standings": ranks.get(
+            str(home_id).strip()
+        ) if pd.notna(home_id) else None,
+
+        "away_standings": ranks.get(
+            str(away_id).strip()
+        ) if pd.notna(away_id) else None,
+    }
+
+
 def build_team_result(
     league,
     team_slug,
