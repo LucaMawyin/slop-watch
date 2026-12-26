@@ -13,9 +13,14 @@ import asyncio
 from config.sports import SPORT_CONFIG
 from services.games import get_games
 from services.data_cache import get_processed_data
+from services.prediction_scheduler import (
+    acquire_team_prediction,
+    release_team_prediction,
+)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
 warnings.filterwarnings("ignore", category=PerformanceWarning)
+
 
 # ---------------------------------
 # PRIORITY PREDICTION SCHEDULER
