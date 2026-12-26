@@ -1,26 +1,21 @@
 import time
 import joblib
 import pandas as pd
-from pandas.errors import DtypeWarning
+from pandas.errors import DtypeWarning, PerformanceWarning
 import numpy as np
 import warnings
 from pathlib import Path
 import queue
 import itertools
-from concurrent.futures import ThreadPoolExecutor, as_completed, Future
+from concurrent.futures import Future
 import asyncio
 
 from config.sports import SPORT_CONFIG
 from services.games import get_games
 from services.data_cache import get_processed_data
-from services.refresh import is_team_refresh_cancelled
-from services.prediction_scheduler import (
-    acquire_team_prediction,
-    release_team_prediction,
-)
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
-
+warnings.filterwarnings("ignore", category=PerformanceWarning)
 
 # ---------------------------------
 # PRIORITY PREDICTION SCHEDULER

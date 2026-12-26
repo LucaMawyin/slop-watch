@@ -1414,23 +1414,6 @@ def get_games(
             how="left",
         )
 
-        if league == "nfl":
-            print(
-                "[NFL CALCULATED RECORDS]",
-                fetched_games[[
-                    "game_id",
-                    "date",
-                    "season",
-                    "home_season_games_played",
-                    "home_season_wins",
-                    "home_season_losses",
-                    "away_season_games_played",
-                    "away_season_wins",
-                    "away_season_losses",
-                ]].to_string(index=False),
-                flush=True,
-            )
-
         fetched_games = fetched_games.drop(
             columns=["_preview_id"]
         )
