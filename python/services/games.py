@@ -1302,58 +1302,6 @@ def get_games(
                 & (completed_games["date"] < game_date)
             ]
 
-            if league == "nfl" and str(target["game_id"]) == "401873145":
-
-                for team in [target["home_name"], target["away_name"]]:
-
-                    team_games = prior_games[
-                        (prior_games["home_name"] == team)
-                        | (prior_games["away_name"] == team)
-                    ].sort_values("date")
-
-                    print(
-                        f"\n[NFL TEAM HISTORY] {team}\n",
-                        team_games[[
-                            "game_id",
-                            "date",
-                            "season",
-                            "season_type",
-                            "status",
-                            "home_name",
-                            "away_name",
-                            "home_score",
-                            "away_score",
-                        ]].to_string(index=False),
-                        flush=True,
-                    )
-
-                print(
-                    "\n[NFL PRIOR GAME SUMMARY]",
-                    "\nSeason type counts:",
-                    prior_games["season_type"].value_counts(dropna=False).to_dict(),
-                    "\nStatus counts:",
-                    prior_games["status"].value_counts(dropna=False).to_dict(),
-                    "\nDate range:",
-                    prior_games["date"].min(),
-                    "through",
-                    prior_games["date"].max(),
-                    flush=True,
-                )
-
-            if league == "nfl":
-                print(
-                    f"[NFL SEASON RECORD DEBUG] "
-                    f"Game: {target['game_id']} | "
-                    f"Date: {game_date} | "
-                    f"Season: {game_season} | "
-                    f"Home: {target['home_name']} | "
-                    f"Away: {target['away_name']} | "
-                    f"Prior games: {len(prior_games)} | "
-                    f"Historical seasons: "
-                    f"{sorted(completed_games['season'].dropna().unique().tolist())}",
-                    flush=True,
-                )
-
             stats = {}
 
             for _, previous_game in prior_games.iterrows():
