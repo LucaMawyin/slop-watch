@@ -676,35 +676,34 @@ def update_data(
     elif league == "pwhl":
         df["season"] = df["season"].astype(str)
 
-    elif "league" in config:
-        df["season"] = df["season"].astype(str)
-
     else:
-        df["season"] = (
-            pd.to_numeric(df["season"], errors="coerce")
-            .astype("Int64")
-            .astype(str)
+        season_by_group = (
+            df.groupby("season_group")["season"]
+            .first()
         )
 
-    # ---------------------------------
-    # VALIDATE SEASON BOUNDARIES
-    # ---------------------------------
+        assigned_seasons = {}
+        current_season = None
 
-    season_groups = (
-        df.groupby("season_group")["season"]
-        .nunique()
-    )
+        for group, provider_season in season_by_group.items():
 
-    inconsistent_groups = season_groups[
-        season_groups > 1
-    ]
+            if current_season is None:
+                if pd.isna(provider_season):
+                    raise ValueError(
+                        f"{league.upper()}: cannot determine initial season"
+                    )
 
-    if not inconsistent_groups.empty:
-        print(
-            f"{league.upper()}: WARNING - detected 30-day "
-            f"season groups containing multiple provider seasons: "
-            f"{inconsistent_groups.index.tolist()}",
-            flush=True,
+                current_season = int(provider_season)
+
+            else:
+                current_season += 1
+
+            assigned_seasons[group] = current_season
+
+        df["season"] = (
+            df["season_group"]
+            .map(assigned_seasons)
+            .astype(int)
         )
 
     df = df.drop(columns="season_group")
