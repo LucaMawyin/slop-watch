@@ -1,6 +1,6 @@
 import os
 import asyncio
-from fastapi import Request
+from fastapi import Request, BackgroundTasks
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 import pandas as pd
@@ -37,10 +37,11 @@ from services.games import (
     release_games_priority,
     is_final_game_status,
     enqueue_completed_game,
-    encode_game_status
+    encode_game_status,
+    get_processed_revision
 )
 from services.teams import (
-    get_pregame_team_standings
+    get_standings,
 )
 from services.live import (
     get_live_score,
@@ -54,9 +55,114 @@ from services.predict import (
 
 LIVE_SCORE_CACHE_SECONDS = 30
 LIVE_SCORE_SEMAPHORE = asyncio.Semaphore(4)
+GAMES_REFRESH_TASKS = set()
+
+GAME_REFRESH_TASKS = set()
 
 
-async def games(request: Request):
+async def revalidate_game_cache(
+    refresh_key,
+    game_id,
+    request,
+):
+    try:
+        await game(
+            game_id,
+            request,
+            None,
+            True,
+        )
+
+    except Exception as exc:
+        print(
+            f"[GAME CACHE] Revalidation failed for "
+            f"{game_id}: {exc}",
+            flush=True,
+        )
+
+    finally:
+        GAME_REFRESH_TASKS.discard(refresh_key)
+
+
+
+async def revalidate_games_cache(
+    refresh_key,
+    current_league,
+    dates,
+    request,
+    version,
+    local_tz,
+    timezone,
+    processed_revision,
+):
+    try:
+        await process_league_games(
+            current_league=current_league,
+            dates=dates,
+            cache_lookup={
+                (current_league, date): None
+                for date in dates
+            },
+            request=request,
+            version=version,
+            local_tz=local_tz,
+            timezone=timezone,
+            force_refresh_dates=set(dates),
+        )
+
+        latest_revision = await run_in_threadpool(
+            get_processed_revision,
+            current_league,
+            request.state.dataset_slot,
+        )
+
+        if latest_revision != processed_revision:
+            print(
+                f"[GAMES CACHE] Dataset changed during refresh "
+                f"for {current_league}; not marking cache as fresh.",
+                flush=True,
+            )
+            return
+
+        # Only mark revision after a successful rebuild
+        for date in dates:
+            revision_key = make_cache_key(
+                "games-revision",
+                version,
+                {
+                    "league": current_league,
+                    "date": date,
+                    "timezone": timezone,
+                },
+            )
+
+            await run_in_threadpool(
+                set_cached,
+                revision_key,
+                processed_revision,
+            )
+
+        print(
+            f"[GAMES CACHE] Revalidated {current_league}: {dates}",
+            flush=True,
+        )
+
+    except Exception as exc:
+        print(
+            f"[GAMES CACHE] Revalidation failed for "
+            f"{current_league}: {exc}",
+            flush=True,
+        )
+
+    finally:
+        GAMES_REFRESH_TASKS.discard(refresh_key)
+
+
+
+async def games(
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
 
     start_time = time.perf_counter()
 
@@ -160,36 +266,82 @@ async def games(request: Request):
         for date in dates
     ]
 
-    cache_keys = [
-        make_cache_key(
-            "games",
-            version,
-            {
-                "league": current_league,
-                "date": date,
-                "timezone": timezone,
-            },
+    cache_keys = []
+    revision_keys = []
+    current_revisions = {}
+
+    for current_league in leagues:
+
+        revision = await run_in_threadpool(
+            get_processed_revision,
+            current_league,
+            request.state.dataset_slot,
         )
-        for current_league, date in cache_tasks
-    ]
 
-    cache_results = await run_in_threadpool(
-        get_cached_many,
-        cache_keys,
-    )
+        current_revisions[current_league] = revision
 
-    print(
-        f"[GAMES TIMING] Initial cache lookup: "
-        f"{time.perf_counter() - start_time:.4f}s | "
-        f"Keys: {len(cache_keys)}"
-        f"\n\n{'-' * 65}\n",
-        flush=True,
+        for date in dates:
+
+            cache_keys.append(
+                make_cache_key(
+                    "games",
+                    version,
+                    {
+                        "league": current_league,
+                        "date": date,
+                        "timezone": timezone,
+                    },
+                )
+            )
+
+            revision_keys.append(
+                make_cache_key(
+                    "games-revision",
+                    version,
+                    {
+                        "league": current_league,
+                        "date": date,
+                        "timezone": timezone,
+                    },
+                )
+            )
+
+    cache_results, cached_revisions = await asyncio.gather(
+        run_in_threadpool(get_cached_many, cache_keys),
+        run_in_threadpool(get_cached_many, revision_keys),
     )
 
     cache_lookup = {
         key: result
         for key, result in zip(cache_tasks, cache_results)
     }
+
+    revision_lookup = {
+        key: revision
+        for key, revision in zip(cache_tasks, cached_revisions)
+    }
+
+    stale_dates = {
+        current_league: []
+        for current_league in leagues
+    }
+
+    missing_dates = {
+        current_league: []
+        for current_league in leagues
+    }
+
+    for current_league in leagues:
+        for date in dates:
+
+            cached = cache_lookup[(current_league, date)]
+            cached_revision = revision_lookup[(current_league, date)]
+
+            if cached is None:
+                missing_dates[current_league].append(date)
+
+            elif cached_revision != current_revisions[current_league]:
+                stale_dates[current_league].append(date)
 
     # ---------------------------------
     # PROCESS ALL LEAGUES CONCURRENTLY
@@ -210,6 +362,39 @@ async def games(request: Request):
         ],
         return_exceptions=True,
     )
+
+    for current_league in leagues:
+
+        dates_to_refresh = stale_dates[current_league]
+
+        if not dates_to_refresh:
+            continue
+
+        refresh_key = (
+            request.state.dataset_slot,
+            version,
+            current_league,
+            timezone,
+            tuple(dates_to_refresh),
+            current_revisions[current_league],
+        )
+
+        if refresh_key in GAMES_REFRESH_TASKS:
+            continue
+
+        GAMES_REFRESH_TASKS.add(refresh_key)
+
+        background_tasks.add_task(
+            revalidate_games_cache,
+            refresh_key,
+            current_league,
+            dates_to_refresh,
+            request,
+            version,
+            local_tz,
+            timezone,
+            current_revisions[current_league],
+        )
 
     print(
         f"[GAMES TIMING] League processing: "
@@ -239,6 +424,29 @@ async def games(request: Request):
             continue
 
         all_games.extend(league_result)
+
+    for current_league, league_result in zip(leagues, league_results):
+
+        if isinstance(league_result, Exception):
+            continue
+
+        for date in missing_dates[current_league]:
+
+            revision_key = make_cache_key(
+                "games-revision",
+                version,
+                {
+                    "league": current_league,
+                    "date": date,
+                    "timezone": timezone,
+                },
+            )
+
+            await run_in_threadpool(
+                set_cached,
+                revision_key,
+                current_revisions[current_league],
+            )
 
     if failed_leagues:
         print(
@@ -355,12 +563,22 @@ async def games(request: Request):
     return cached_response(result)
 
 
-async def game(game_id: str, request: Request):
+async def game(
+    game_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    force_refresh: bool = False,
+):
 
     start_time = time.perf_counter()
 
     league = request.query_params.get("league")
     game_date = request.query_params.get("date")
+
+    force_refresh = (
+        request.query_params.get("force_refresh", "false").lower()
+        == "true"
+    )
 
     if not league:
         return JSONResponse(
@@ -413,6 +631,7 @@ async def game(game_id: str, request: Request):
     # ---------------------------------
 
     version = request.state.cache_version
+    slot = request.state.dataset_slot
 
     cache_key = make_cache_key(
         "game",
@@ -424,16 +643,80 @@ async def game(game_id: str, request: Request):
         },
     )
 
-    cached = await run_in_threadpool(
-        get_cached,
-        cache_key,
+    revision_key = make_cache_key(
+        "game-revision",
+        version,
+        {
+            "game_id": game_id,
+            "league": league,
+            "date": date_key,
+        },
     )
 
-    if cached is not None:
+    processed_revision = await run_in_threadpool(
+        get_processed_revision,
+        league,
+        slot,
+    )
+
+    cached, cached_revision = await asyncio.gather(
+        run_in_threadpool(get_cached, cache_key),
+        run_in_threadpool(get_cached, revision_key),
+    )
+
+    print(
+        f"[GAME CACHE DEBUG] {league} / {game_id}\n"
+        f"  actual_slop: {cached.get('actual_slop') if cached else None}\n"
+        f"  cached_revision: {cached_revision}\n"
+        f"  processed_revision: {processed_revision}\n"
+        f"  revision_matches: {cached_revision == processed_revision}\n"
+        f"  force_refresh: {force_refresh}",
+        flush=True,
+    )
+
+    if (
+        cached is not None
+        and (
+            not force_refresh
+            or cached.get("actual_slop") is not None
+        )
+    ):
+
         print(
             f"GAME CACHE HIT: {league} / {game_id}",
             flush=True,
         )
+
+        # Only refresh predictions for games without actual results.
+        if (
+            cached.get("actual_slop") is None
+            and cached_revision != processed_revision
+        ):
+
+            refresh_key = (
+                slot,
+                version,
+                league,
+                str(game_id),
+                processed_revision,
+            )
+
+            if refresh_key not in GAME_REFRESH_TASKS:
+
+                GAME_REFRESH_TASKS.add(refresh_key)
+
+                background_tasks.add_task(
+                    revalidate_game_cache,
+                    refresh_key,
+                    game_id,
+                    request,
+                )
+
+                print(
+                    f"[GAME CACHE] Scheduled revalidation: "
+                    f"{league} / {game_id}",
+                    flush=True,
+                )
 
         apply_live_score(
             cached,
@@ -443,10 +726,17 @@ async def game(game_id: str, request: Request):
 
         return cached_response(cached)
 
-    print(
-        f"GAME CACHE MISS: {league} / {game_id}",
-        flush=True,
-    )
+    if force_refresh:
+        print(
+            f"GAME CACHE REFRESH: {league} / {game_id}",
+            flush=True,
+        )
+
+    else:
+        print(
+            f"GAME CACHE MISS: {league} / {game_id}",
+            flush=True,
+        )
 
     # ---------------------------------
     # GET GAME PREDICTION
@@ -524,26 +814,28 @@ async def game(game_id: str, request: Request):
     ).tz_convert("UTC")
 
     # ---------------------------------
-    # GET PREGAME TEAM STANDINGS
+    # GET CURRENT TEAM STANDINGS
     # ---------------------------------
 
-    pregame_standings = {
-        "home_standings": None,
-        "away_standings": None,
+    standings = await run_in_threadpool(
+        get_standings,
+        league,
+        processed_path=processed_path,
+    )
+
+    team_standings = {
+        str(team["id"]): team["rank"]
+        for team in standings["teams"]
+        if team.get("id") is not None
     }
 
-    if pd.notna(game.get("season")):
+    home_standings = team_standings.get(
+        str(game["home_id"])
+    )
 
-        pregame_standings = get_pregame_team_standings(
-            league=league,
-            processed=processed,
-            game_date=current_game_date,
-            season=game["season"],
-            home_id=game.get("home_id"),
-            away_id=game.get("away_id"),
-            home_full_name=game.get("home_full_name"),
-            away_full_name=game.get("away_full_name"),
-        )
+    away_standings = team_standings.get(
+        str(game["away_id"])
+    )
 
     home_recent_games = (
         processed[
@@ -700,8 +992,8 @@ async def game(game_id: str, request: Request):
     result["league"] = league
     result["standings_type"] = get_record_config(league)["standings_type"]
 
-    result["home_standings"] = pregame_standings["home_standings"]
-    result["away_standings"] = pregame_standings["away_standings"]
+    result["home_standings"] = home_standings
+    result["away_standings"] = away_standings
 
     result["home_recent_games"] = home_recent_games
     result["away_recent_games"] = away_recent_games
@@ -709,8 +1001,39 @@ async def game(game_id: str, request: Request):
     elapsed = time.perf_counter() - start_time
     print(f"Game {game_id} took {elapsed:.3f}s")
 
-    # Cache the original prediction response
+    # ---------------------------------
+    # CACHE THE ORIGINAL PREDICTION RESPONSE
+    # ---------------------------------
+
     cache_result(request, cache_key, result)
+
+    # Only mark the cache fresh if the dataset did not change
+    # while the game was being rebuilt.
+    latest_revision = await run_in_threadpool(
+        get_processed_revision,
+        league,
+        slot,
+    )
+
+    if latest_revision == processed_revision:
+
+        await run_in_threadpool(
+            set_cached,
+            revision_key,
+            processed_revision,
+        )
+
+        print(
+            f"[GAME CACHE] Revalidated: {league} / {game_id}",
+            flush=True,
+        )
+
+    else:
+        print(
+            f"[GAME CACHE] Dataset changed during rebuild: "
+            f"{league} / {game_id}. Leaving revision stale.",
+            flush=True,
+        )
 
     # Overlay the latest independently cached score
     apply_live_score(

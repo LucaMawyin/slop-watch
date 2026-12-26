@@ -16,7 +16,7 @@ load_dotenv(ROOT_DIR / ".env.local")
 # ---------------------------------
 
 import asyncio
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import APIRouter
 from threading import Thread
@@ -152,15 +152,26 @@ def update_model_route(request: Request):
 # ---------------------------------
 
 @router.get("/api/games")
-async def games(request: Request):
-    return await handle_games(request=request)
+async def games(
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
+    return await handle_games(
+        request=request,
+        background_tasks=background_tasks,
+    )
 
 
 @router.get("/api/game/{game_id}")
-async def game(game_id: str, request: Request):
+async def game(
+    game_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
     return await handle_game(
         game_id=game_id,
         request=request,
+        background_tasks=background_tasks,
     )
 
 

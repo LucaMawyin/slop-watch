@@ -655,22 +655,60 @@ def update_data(
     # Sort games chronologically
     df = df.sort_values("date").reset_index(drop=True)
 
-    # Gap larger than 30 days starts new season
+
+    # ---------------------------------
+    # DETECT SEASON BOUNDARIES
+    # ---------------------------------
+
     season_break = (
         df["date"].diff() > pd.Timedelta(days=30)
     )
 
-    season_number = season_break.cumsum()
+    df["season_group"] = season_break.cumsum()
 
-    season_start_year = (
-        df.groupby(season_number)["date"]
-        .transform("min")
-        .dt.year
+    # ---------------------------------
+    # ASSIGN SEASON LABELS
+    # ---------------------------------
+
+    if league == "mlb":
+        df["season"] = df["date"].dt.year.astype(str)
+
+    elif league == "pwhl":
+        df["season"] = df["season"].astype(str)
+
+    elif "league" in config:
+        df["season"] = df["season"].astype(str)
+
+    else:
+        df["season"] = (
+            pd.to_numeric(df["season"], errors="coerce")
+            .astype("Int64")
+            .astype(str)
+        )
+
+    # ---------------------------------
+    # VALIDATE SEASON BOUNDARIES
+    # ---------------------------------
+
+    season_groups = (
+        df.groupby("season_group")["season"]
+        .nunique()
     )
 
-    df["season"] = (
-        season_start_year + 1
-    ).astype(str)
+    inconsistent_groups = season_groups[
+        season_groups > 1
+    ]
+
+    if not inconsistent_groups.empty:
+        print(
+            f"{league.upper()}: WARNING - detected 30-day "
+            f"season groups containing multiple provider seasons: "
+            f"{inconsistent_groups.index.tolist()}",
+            flush=True,
+        )
+
+    df = df.drop(columns="season_group")
+
 
     cutoff_date = (
         pd.Timestamp.now(tz="UTC")

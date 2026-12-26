@@ -206,7 +206,7 @@ async def team(league: str, team_slug: str, request: Request):
             content={"error": f"Unknown league: {league}"}
         )
 
-    _, processed_path = get_dataset_paths(
+    raw_path, processed_path = get_dataset_paths(
         league,
         request.state.dataset_slot,
     )
@@ -266,6 +266,7 @@ async def team(league: str, team_slug: str, request: Request):
                     team_slug,
                     team_id,
                     team_name,
+                    raw_path,
                     processed_path,
                     games,
                 )

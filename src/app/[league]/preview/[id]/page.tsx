@@ -40,6 +40,7 @@ export default function PreviewPage({ params }: Props) {
     const [game, setGame] = useState<Game | null>(null);
     const gameRef = useRef<Game | null>(null);
     const hasFetchedScore = useRef(false);
+    const versionRef = useRef<string | null>(null);
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -85,6 +86,8 @@ export default function PreviewPage({ params }: Props) {
                 }
 
                 const { version } = await versionResponse.json() as any;
+
+                versionRef.current = String(version);
 
                 const params = new URLSearchParams({
                     league,
@@ -137,6 +140,84 @@ export default function PreviewPage({ params }: Props) {
 
         return () => controller.abort();
     }, [id, league, date]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        let updating = false;
+
+        const refreshPreview = async () => {
+            const currentGame = gameRef.current;
+
+            if (
+                !currentGame ||
+                currentGame.actual_slop != null ||
+                updating
+            ) {
+                return;
+            }
+
+            updating = true;
+
+            try {
+                const params = new URLSearchParams({
+                    league,
+                    date: currentGame.date,
+                    force_refresh: "true",
+                    ...(versionRef.current
+                        ? { version: versionRef.current }
+                        : {}),
+                });
+
+                const response = await fetch(
+                    `${process.env.NEXT_PUBLIC_API_URL}/api/game/${id}?${params.toString()}`,
+                    {
+                        cache: "no-store",
+                        signal: controller.signal,
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error(
+                        `Preview refresh failed: ${response.status}`
+                    );
+                }
+
+                const updatedGame: Game = await response.json();
+
+                if (!controller.signal.aborted) {
+                    gameRef.current = updatedGame;
+                    setGame(updatedGame);
+                }
+
+            } catch (error) {
+                if (
+                    error instanceof Error &&
+                    error.name !== "AbortError"
+                ) {
+                    console.error(
+                        "Failed to refresh game preview:",
+                        error
+                    );
+                }
+            } finally {
+                updating = false;
+            }
+        };
+
+        // Refresh immediately after the initial game has loaded.
+        refreshPreview();
+
+        // Continue refreshing every 60 seconds.
+        const interval = setInterval(
+            refreshPreview,
+            60 * 1000
+        );
+
+        return () => {
+            controller.abort();
+            clearInterval(interval);
+        };
+    }, [id, league, game !== null]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -893,6 +974,7 @@ export default function PreviewPage({ params }: Props) {
                             border-zinc-800 
                             bg-zinc-900 
                             p-5
+                            pb-3
                             w-full
                             min-w-0
                         ">
@@ -1066,6 +1148,7 @@ export default function PreviewPage({ params }: Props) {
                             border-zinc-800 
                             bg-zinc-900 
                             p-5
+                            pb-3
                             w-full
                             min-w-0
                         ">

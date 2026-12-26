@@ -845,68 +845,53 @@ def get_pregame_team_standings(
         & df["away_score"].notna()
     ].copy()
 
-    # Only regular-season games count toward regular-season standings.
-    if "season_type" in season_games.columns:
-        season_games = season_games[
-            pd.to_numeric(
-                season_games["season_type"],
-                errors="coerce",
-            ) == 2
-        ].copy()
+    # ---------------------------------
+    # ONLY COUNT COMPLETED GAMES
+    # ---------------------------------
 
-    elif "is_postseason" in season_games.columns:
-        season_games = season_games[
-            pd.to_numeric(
-                season_games["is_postseason"],
-                errors="coerce",
-            ) == 0
-        ].copy()
+    season_games = season_games[
+        season_games["actual_slop"].notna()
+    ].copy()
 
-    # Require final game marker when status is available
-    if "status" in season_games.columns:
-        status_text = (
-            season_games["status"]
-            .astype("string")
-            .str.upper()
-            .str.strip()
-        )
+    # Require valid scores to calculate a record.
+    season_games = season_games[
+        season_games["home_score"].notna()
+        & season_games["away_score"].notna()
+    ].copy()
 
-        status_numeric = pd.to_numeric(
-            season_games["status"],
-            errors="coerce",
-        )
-
-        final_mask = (
-            status_text.isin(["FINAL", "COMPLETED", "STATUS_FINAL"])
-            | (status_numeric == 2)
-        )
-
-        if "actual_slop" in season_games.columns:
-            final_mask |= (
-                status_text.isna()
-                & season_games["actual_slop"].notna()
-            )
-
-        season_games = season_games[final_mask].copy()
-
-    elif "actual_slop" in season_games.columns:
-        season_games = season_games[
-            season_games["actual_slop"].notna()
-        ].copy()
-
-    # Prevent duplicate games from affecting records
+    # Prevent duplicate games from affecting records.
     season_games = season_games.drop_duplicates(
         subset=["game_id"],
         keep="last",
     )
 
     # ---------------------------------
-    # COLLECT TEAMS IN THIS SEASON
+    # COLLECT ALL TEAMS IN THIS SEASON
     # ---------------------------------
 
     teams = {}
 
-    for _, row in season_games.iterrows():
+    season_schedule = df[
+        df["season"] == float(season)
+    ].copy()
+
+    if "season_type" in season_schedule.columns:
+        season_schedule = season_schedule[
+            pd.to_numeric(
+                season_schedule["season_type"],
+                errors="coerce",
+            ) == 2
+        ].copy()
+
+    elif "is_postseason" in season_schedule.columns:
+        season_schedule = season_schedule[
+            pd.to_numeric(
+                season_schedule["is_postseason"],
+                errors="coerce",
+            ) == 0
+        ].copy()
+
+    for _, row in season_schedule.iterrows():
         for side in ("home", "away"):
             team_id = row.get(f"{side}_id")
             full_name = row.get(f"{side}_full_name")
@@ -925,8 +910,7 @@ def get_pregame_team_standings(
                 else team_id
             )
 
-    # Include the two teams in requested fixture even if
-    # neither has played a game yet this season
+    # Ensure both teams in the fixture are included.
     for team_id, full_name in (
         (home_id, home_full_name),
         (away_id, away_full_name),
@@ -1050,6 +1034,7 @@ def build_team_result(
     team_slug,
     team_id,
     team_name,
+    raw_path,
     processed_path,
     games,
 ):
@@ -1160,6 +1145,7 @@ def build_team_result(
 
     standings = get_standings(
         league,
+        raw_path=raw_path,
         processed_path=processed_path,
     )
 

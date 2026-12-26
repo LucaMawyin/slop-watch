@@ -233,14 +233,25 @@ def collect_games(sport):
             ).astype(str)
 
         else:
-            all_games["season"] = (
-                pd.to_numeric(
-                    all_games["season"],
-                    errors="coerce"
+            if sport == "mlb":
+                all_games["season"] = (
+                    all_games["date"].dt.year
+                ).astype("Int64").astype(str)
+
+            else:
+                # Preserve the season supplied by the ESPN provider.
+                all_games["season"] = (
+                    pd.to_numeric(
+                        all_games["season"],
+                        errors="coerce",
+                    )
+                    .astype("Int64")
+                    .astype(str)
                 )
-                .astype("Int64")
-                .astype(str)
-            )
+
+            all_games["is_postseason"] = (
+                all_games["season_type"] == 3
+            ).astype(int)
 
         all_games["is_postseason"] = (
             all_games["season_type"] == 3

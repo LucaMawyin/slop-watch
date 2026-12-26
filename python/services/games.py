@@ -4,6 +4,7 @@ from pandas.errors import DtypeWarning
 import time
 import warnings
 import re
+import os
 import requests
 import asyncio
 from starlette.concurrency import run_in_threadpool
@@ -1301,6 +1302,58 @@ def get_games(
                 & (completed_games["date"] < game_date)
             ]
 
+            if league == "nfl" and str(target["game_id"]) == "401873145":
+
+                for team in [target["home_name"], target["away_name"]]:
+
+                    team_games = prior_games[
+                        (prior_games["home_name"] == team)
+                        | (prior_games["away_name"] == team)
+                    ].sort_values("date")
+
+                    print(
+                        f"\n[NFL TEAM HISTORY] {team}\n",
+                        team_games[[
+                            "game_id",
+                            "date",
+                            "season",
+                            "season_type",
+                            "status",
+                            "home_name",
+                            "away_name",
+                            "home_score",
+                            "away_score",
+                        ]].to_string(index=False),
+                        flush=True,
+                    )
+
+                print(
+                    "\n[NFL PRIOR GAME SUMMARY]",
+                    "\nSeason type counts:",
+                    prior_games["season_type"].value_counts(dropna=False).to_dict(),
+                    "\nStatus counts:",
+                    prior_games["status"].value_counts(dropna=False).to_dict(),
+                    "\nDate range:",
+                    prior_games["date"].min(),
+                    "through",
+                    prior_games["date"].max(),
+                    flush=True,
+                )
+
+            if league == "nfl":
+                print(
+                    f"[NFL SEASON RECORD DEBUG] "
+                    f"Game: {target['game_id']} | "
+                    f"Date: {game_date} | "
+                    f"Season: {game_season} | "
+                    f"Home: {target['home_name']} | "
+                    f"Away: {target['away_name']} | "
+                    f"Prior games: {len(prior_games)} | "
+                    f"Historical seasons: "
+                    f"{sorted(completed_games['season'].dropna().unique().tolist())}",
+                    flush=True,
+                )
+
             stats = {}
 
             for _, previous_game in prior_games.iterrows():
@@ -1413,6 +1466,23 @@ def get_games(
             how="left",
         )
 
+        if league == "nfl":
+            print(
+                "[NFL CALCULATED RECORDS]",
+                fetched_games[[
+                    "game_id",
+                    "date",
+                    "season",
+                    "home_season_games_played",
+                    "home_season_wins",
+                    "home_season_losses",
+                    "away_season_games_played",
+                    "away_season_wins",
+                    "away_season_losses",
+                ]].to_string(index=False),
+                flush=True,
+            )
+
         fetched_games = fetched_games.drop(
             columns=["_preview_id"]
         )
@@ -1500,9 +1570,9 @@ def get_games(
                 for team in ("home", "away")
                 for season_column in season_feature_columns
             }:
-                result[column] = result[column].combine_first(
-                    processed_games[column]
-                )
+                # Keep the freshly calculated season statistics,
+                # including intentional null values.
+                pass
             else:
                 result[column] = processed_games[column].combine_first(
                     result[column]
@@ -1658,7 +1728,6 @@ def is_final_game_status(status):
     )
 
 
-
 async def process_league_games(
     current_league,
     dates,
@@ -1667,18 +1736,26 @@ async def process_league_games(
     version,
     local_tz,
     timezone,
+    force_refresh_dates=None,
 ):
+
+    force_refresh_dates = force_refresh_dates or set()
+    
     cached_by_date = {}
     missing_dates = []
 
+    force_refresh_dates = force_refresh_dates or set()
+
     slot = request.state.dataset_slot
 
-    # Identify initial cache hits and misses
     for current_date in dates:
-        cached_date = cache_lookup[(current_league, current_date)]
 
-        if cached_date is not None:
-            cached_by_date[current_date] = cached_date
+        cached = cache_lookup.get(
+            (current_league, current_date)
+        )
+
+        if cached is not None and current_date not in force_refresh_dates:
+            cached_by_date[current_date] = cached
         else:
             missing_dates.append(current_date)
 
@@ -1916,3 +1993,13 @@ async def process_league_games(
         )
 
     return league_games
+
+
+def get_processed_revision(league, slot):
+    _, processed_path = get_dataset_paths(league, slot)
+
+    stat = os.stat(processed_path)
+
+    return f"{stat.st_mtime_ns}:{stat.st_size}"
+
+

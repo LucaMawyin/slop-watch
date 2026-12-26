@@ -562,6 +562,12 @@ def get_performance(
         raw_path=raw_path,
     )
 
+    if games.empty:
+        raise ValueError(
+            f"{league.upper()}: no completed games available "
+            "to calculate team performance"
+        )
+
     window = SPORT_CONFIG[league]["performance_window"]
     config = get_record_config(league)
 
@@ -631,10 +637,13 @@ def get_performance(
             config,
         )
 
-    performance["outcome"] = performance.apply(
-        lambda row: game_outcomes[row.game_id][row["side"]],
-        axis=1,
-    )
+    performance["outcome"] = [
+        game_outcomes[game_id][side]
+        for game_id, side in zip(
+            performance["game_id"],
+            performance["side"],
+        )
+    ]
 
     # ---------------------------------
     # OUTCOME INDICATORS
