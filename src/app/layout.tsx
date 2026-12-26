@@ -12,6 +12,28 @@ export const metadata : Metadata = {
     applicationName: "Slop Watch Sports",
     category: "sports",
     description: description,
+    keywords: [
+        "Slop Watch",
+        "Slop Watch Sports",
+        "sports predictions",
+        "sports analytics",
+        "sports rankings",
+        "sports matchups",
+        "worst sports matchups",
+        "sloppiest sports games",
+        "game predictions",
+        "game watchability",
+        "sports watchability",
+        "NBA predictions",
+        "NFL predictions",
+        "NHL predictions",
+        "MLB predictions",
+        "WNBA predictions",
+        "college football predictions",
+        "soccer predictions",
+        "sports statistics",
+        "upcoming sports games",
+    ],
     icons: {
         icon: [
             {

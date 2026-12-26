@@ -430,6 +430,87 @@ def persist_completed_games_batch(
             normalized_games[game_id] = game
 
         # ---------------------------------
+        # INSERT MISSING GAMES
+        # ---------------------------------
+
+        missing_rows = []
+
+        for game_id, game in normalized_games.items():
+
+            matches = raw_ids == game_id
+
+            if matches.any():
+                continue
+
+            # Prefer explicitly supplied metadata
+            # Fall back to the dictionary itself
+            game_data = game.get("game_data")
+
+            if not isinstance(game_data, dict):
+                game_data = game
+
+            required_metadata = [
+                "date",
+                "home_name",
+                "away_name",
+                "home_id",
+                "away_id",
+            ]
+
+            missing_metadata = [
+                column
+                for column in required_metadata
+                if column not in game_data
+                or pd.isna(game_data[column])
+            ]
+
+            if missing_metadata:
+                raise ValueError(
+                    f"Cannot insert game {game_id} into "
+                    f"{league} raw dataset. Missing metadata: "
+                    f"{missing_metadata}"
+                )
+
+            new_game = {
+                column: game_data.get(column, pd.NA)
+                for column in raw.columns
+            }
+
+            new_game["game_id"] = game_id
+
+            parsed_date = pd.to_datetime(
+                game_data["date"],
+                utc=True,
+                errors="raise",
+            )
+
+            new_game["date"] = parsed_date.strftime(
+                "%Y-%m-%d %H:%M:%S%z"
+            )
+
+            missing_rows.append(new_game)
+
+        if missing_rows:
+
+            raw = pd.concat(
+                [
+                    raw,
+                    pd.DataFrame(missing_rows),
+                ],
+                ignore_index=True,
+            )
+
+            print(
+                f"[BATCH PERSIST] {league.upper()} | "
+                f"Inserted {len(missing_rows)} missing games: "
+                f"{[row['game_id'] for row in missing_rows]}",
+                flush=True,
+            )
+
+        # Recalculate IDs after insertion
+        raw_ids = raw["game_id"].apply(normalize_game_id)
+
+        # ---------------------------------
         # UPDATE RAW DATA
         # ---------------------------------
 
@@ -444,7 +525,7 @@ def persist_completed_games_batch(
 
             if not matches.any():
                 raise ValueError(
-                    f"Game {game_id} not found in {league} raw dataset"
+                    f"Game {game_id} missing after insertion"
                 )
 
             raw.loc[matches, "home_score"] = pd.to_numeric(

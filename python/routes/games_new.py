@@ -1,0 +1,1798 @@
+
+import os
+import time
+import pandas as pd
+import numpy as np
+import asyncio
+
+from zoneinfo import ZoneInfo
+from fastapi import Request, BackgroundTasks, Query
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+from config.sports import (
+    SPORT_CONFIG,
+    SPORT_LEAGUES,
+    GAME_FEATURES,
+    get_record_config,
+)
+
+from services.cache import (
+    make_cache_key,
+    get_cached,
+    cache_result,
+    set_cached,
+    get_model_version,
+    get_cached_many,
+    cached_response,
+    apply_cached_live_score,
+    refresh_team_cache,
+)
+
+from services.dataset import (
+    get_dataset_paths,
+    release_dataset_reader,
+)
+
+from services.data_cache import (
+    get_processed_data,
+)
+
+from services.teams import (
+    build_team_result,
+)
+
+from services.games import (
+    acquire_games_priority,
+    release_games_priority,
+    get_processed_revision,
+    process_league_games,
+    is_final_game_status,
+    enqueue_completed_game,
+    encode_game_status,
+)
+
+from services.live import (
+    get_live_score,
+)
+
+from services.predict import (
+    run_prediction,
+    acquire_team_prediction,
+    release_team_prediction,
+)
+
+from services.refresh import (
+    get_team_refresh_generation,
+    is_team_refresh_cancelled,
+)
+
+from services.slugify import (
+    slugify,
+)
+
+LIVE_SCORE_CACHE_SECONDS = 30
+GAMES_REFRESH_TASKS = set()
+LIVE_SCORE_SEMAPHORE = asyncio.Semaphore(4)
+
+
+
+async def process_game(
+    game_id: str,
+    league: str,
+    date: str,
+    request: Request,
+    force_refresh: bool = False,
+):
+    start_time = time.perf_counter()
+
+    # ---------------------------------
+    # VALIDATE LEAGUE
+    # ---------------------------------
+
+    if not league:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Missing league"},
+        )
+
+    if league not in SPORT_CONFIG:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Unknown league: {league}"},
+        )
+
+    # ---------------------------------
+    # GET ACTIVE DATASET
+    # ---------------------------------
+
+    slot = request.state.dataset_slot
+    version = request.state.cache_version
+
+    raw_path, processed_path = get_dataset_paths(
+        league,
+        slot,
+    )
+
+    # ---------------------------------
+    # VALIDATE, NORMALIZE, AND PAD DATE
+    # ---------------------------------
+
+    try:
+        parsed_date = pd.Timestamp(date)
+
+        if parsed_date.tzinfo is not None:
+            parsed_date = parsed_date.tz_convert(
+                ZoneInfo("America/Toronto")
+            )
+
+        date_key = parsed_date.strftime("%Y-%m-%d")
+        game_date = parsed_date.normalize()
+
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Invalid date"},
+        )
+
+
+    # ---------------------------------
+    # CHECK GAME CACHE
+    # ---------------------------------
+
+    cache_key = make_cache_key(
+        "game",
+        version,
+        {
+            "game_id": str(game_id),
+            "league": league,
+            "date": date_key,
+        },
+    )
+
+    revision_key = make_cache_key(
+        "game-revision",
+        version,
+        {
+            "game_id": str(game_id),
+            "league": league,
+            "date": date_key,
+        },
+    )
+
+    processed_revision = await run_in_threadpool(
+        get_processed_revision,
+        league,
+        slot,
+    )
+
+    cached, cached_revision = await asyncio.gather(
+        run_in_threadpool(get_cached, cache_key),
+        run_in_threadpool(get_cached, revision_key),
+    )
+
+    if (
+        cached is not None
+        and cached_revision == processed_revision
+        and not force_refresh
+    ):
+        print(
+            f"[GAME NEW CACHE] HIT: {league} / {game_id}",
+            flush=True,
+        )
+
+        return cached
+
+    print(
+        f"[GAME NEW CACHE] "
+        f"{'REFRESH' if force_refresh else 'MISS/STALE'}: "
+        f"{league} / {game_id}",
+        flush=True,
+    )
+
+    # ---------------------------------
+    # GET MODEL VERSION
+    # ---------------------------------
+
+    model_version = await run_in_threadpool(
+        get_model_version,
+        version,
+        league,
+    )
+
+    # ---------------------------------
+    # GENERATE GAME PREDICTION
+    # ---------------------------------
+
+    prediction_start = game_date - pd.Timedelta(days=1)
+    prediction_end = game_date + pd.Timedelta(days=1)
+
+    days_ahead = (
+        (prediction_end - prediction_start).days + 2
+    )
+
+    await acquire_games_priority()
+
+    try:
+        games_df = await run_prediction(
+            priority=0,
+            league=league,
+            start_date=prediction_start,
+            days_ahead=days_ahead,
+            model_version=model_version,
+            processed_path=processed_path,
+        )
+
+    finally:
+        await release_games_priority()
+
+    if games_df is None or games_df.empty:
+        return JSONResponse(
+            status_code=404,
+            content={"error": "Game not found"},
+        )
+
+    # ---------------------------------
+    # FIND REQUESTED GAME
+    # ---------------------------------
+
+    games_df = games_df.copy()
+
+    games_df["game_id"] = (
+        games_df["game_id"]
+        .astype(str)
+        .str.replace(r"\.0$", "", regex=True)
+    )
+
+    matching_game = games_df[
+        games_df["game_id"] == str(game_id)
+    ]
+
+    if matching_game.empty:
+        return JSONResponse(
+            status_code=404,
+            content={"error": "Game not found"},
+        )
+
+    game_row = matching_game.iloc[0]
+
+    # ---------------------------------
+    # EXTRACT GAME EXCLUSIVE DATA
+    # ---------------------------------
+
+    result = {}
+
+    # Preserve the same game fields exposed by the old route.
+    for column in GAME_FEATURES:
+
+        if column not in game_row.index:
+            continue
+
+        value = game_row[column]
+
+        if pd.isna(value):
+            value = None
+
+        elif isinstance(value, np.integer):
+            value = int(value)
+
+        elif isinstance(value, np.floating):
+            value = float(value)
+
+        elif isinstance(value, np.bool_):
+            value = bool(value)
+
+        result[column] = value
+
+    # These identifiers/names are required to assemble the
+    # home and away team responses.
+    required_team_fields = (
+        "game_id",
+        "home_id",
+        "away_id",
+        "home_name",
+        "away_name",
+        "home_full_name",
+        "away_full_name",
+    )
+
+    for column in required_team_fields:
+
+        if column in game_row.index:
+            value = game_row[column]
+
+            if pd.isna(value):
+                value = None
+
+            elif isinstance(value, np.integer):
+                value = int(value)
+
+            elif isinstance(value, np.floating):
+                value = float(value)
+
+            result[column] = value
+
+    result["game_id"] = str(game_id)
+    result["league"] = league
+    result["standings_type"] = get_record_config(
+        league
+    )["standings_type"]
+
+    # ---------------------------------
+    # CACHE GAME EXCLUSIVE DATA
+    # ---------------------------------
+
+    cache_result(
+        request,
+        cache_key,
+        result,
+    )
+
+    # Only mark the cache fresh if the dataset did not
+    # change while the prediction was being generated.
+    latest_revision = await run_in_threadpool(
+        get_processed_revision,
+        league,
+        slot,
+    )
+
+    if latest_revision == processed_revision:
+
+        await run_in_threadpool(
+            set_cached,
+            revision_key,
+            processed_revision,
+        )
+
+    else:
+        print(
+            f"[GAME NEW CACHE] Dataset changed during "
+            f"processing: {league} / {game_id}",
+            flush=True,
+        )
+
+    print(
+        f"[GAME NEW] Processed {league} / {game_id} "
+        f"in {time.perf_counter() - start_time:.3f}s",
+        flush=True,
+    )
+
+    return result
+
+
+async def build_game_teams(
+    league,
+    game_data,
+    request,
+):
+    slot = request.state.dataset_slot
+    version = request.state.cache_version
+
+    raw_path, processed_path = get_dataset_paths(
+        league,
+        slot,
+    )
+
+    print(
+        f"\n[NEW GAME DATASET DEBUG] "
+        f"League={league} | Slot={slot} | Version={version}",
+        flush=True,
+    )
+    print(f"Raw path: {raw_path}", flush=True)
+    print(f"Processed path: {processed_path}", flush=True)
+
+    # ---------------------------------
+    # GET TEAM IDENTIFIERS
+    # ---------------------------------
+
+    home_id = game_data.get("home_id")
+    away_id = game_data.get("away_id")
+
+    home_name = game_data.get("home_name")
+    away_name = game_data.get("away_name")
+
+    if not home_name or not away_name:
+        raise ValueError(
+            "Game is missing home or away team names"
+        )
+
+    if pd.isna(home_id) or pd.isna(away_id):
+        raise ValueError(
+            "Game is missing home or away team IDs"
+        )
+
+    home_id = str(home_id)
+    away_id = str(away_id)
+
+    # ---------------------------------
+    # GET TEAM PREDICTION DATA
+    # ---------------------------------
+
+    model_version = await run_in_threadpool(
+        get_model_version,
+        version,
+        league,
+    )
+
+    generation = get_team_refresh_generation()
+
+    await acquire_team_prediction(
+        generation,
+        is_team_refresh_cancelled,
+    )
+
+    try:
+        if is_team_refresh_cancelled(generation):
+            raise InterruptedError(
+                "Team prediction cancelled"
+            )
+
+        prediction_start = pd.Timestamp.now(tz="UTC")
+
+        team_games = await run_prediction(
+            priority=1,
+            league=league,
+            start_date=prediction_start,
+            days_ahead=14,
+            model_version=model_version,
+            processed_path=processed_path,
+            cancel_check=lambda: is_team_refresh_cancelled(
+                generation
+            ),
+        )
+
+    finally:
+        await release_team_prediction()
+
+    if team_games is None:
+        team_games = pd.DataFrame()
+
+    # ---------------------------------
+    # BUILD HOME TEAM
+    # ---------------------------------
+
+    home_team = await run_in_threadpool(
+        build_team_result,
+        league,
+        slugify(str(home_name)),
+        home_id,
+        str(home_name),
+        raw_path,
+        processed_path,
+        team_games,
+    )
+
+    # ---------------------------------
+    # BUILD AWAY TEAM
+    # ---------------------------------
+
+    away_team = await run_in_threadpool(
+        build_team_result,
+        league,
+        slugify(str(away_name)),
+        away_id,
+        str(away_name),
+        raw_path,
+        processed_path,
+        team_games,
+    )
+
+    return {
+        "home_team": home_team,
+        "away_team": away_team,
+    }
+
+
+async def revalidate_games_cache(
+    refresh_key,
+    current_league,
+    dates,
+    request,
+    version,
+    local_tz,
+    timezone,
+    processed_revision,
+):
+    try:
+        await process_league_games(
+            current_league=current_league,
+            dates=dates,
+            cache_lookup={
+                (current_league, date): None
+                for date in dates
+            },
+            request=request,
+            version=version,
+            local_tz=local_tz,
+            timezone=timezone,
+            force_refresh_dates=set(dates),
+        )
+
+        latest_revision = await run_in_threadpool(
+            get_processed_revision,
+            current_league,
+            request.state.dataset_slot,
+        )
+
+        if latest_revision != processed_revision:
+            print(
+                f"[GAMES CACHE] Dataset changed during refresh "
+                f"for {current_league}; not marking cache as fresh.",
+                flush=True,
+            )
+            return
+
+        # Only mark revision after a successful rebuild
+        for date in dates:
+            revision_key = make_cache_key(
+                "games-revision",
+                version,
+                {
+                    "league": current_league,
+                    "date": date,
+                    "timezone": timezone,
+                },
+            )
+
+            await run_in_threadpool(
+                set_cached,
+                revision_key,
+                processed_revision,
+            )
+
+        print(
+            f"[GAMES CACHE] Revalidated {current_league}: {dates}",
+            flush=True,
+        )
+
+    except Exception as exc:
+        print(
+            f"[GAMES CACHE] Revalidation failed for "
+            f"{current_league}: {exc}",
+            flush=True,
+        )
+
+    finally:
+        GAMES_REFRESH_TASKS.discard(refresh_key)
+
+
+
+async def games(
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
+
+    start_time = time.perf_counter()
+
+    league = request.query_params.get("league")
+    sport = request.query_params.get("sport")
+    start_date = request.query_params.get("start")
+    end_date = request.query_params.get("end")
+    team = request.query_params.get("team")
+    game_id = request.query_params.get("id")
+
+    timezone = request.query_params.get(
+        "timezone",
+        "America/Toronto",
+    )
+
+    try:
+        local_tz = ZoneInfo(timezone)
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Invalid timezone: {timezone}"},
+        )
+
+    version = request.state.cache_version
+
+    # ---------------------------------
+    # GETTING SPORT OR LEAGUE
+    # ---------------------------------
+
+    if sport:
+        leagues = SPORT_LEAGUES.get(sport.lower())
+
+        if leagues is None:
+            return JSONResponse(
+                status_code=400,
+                content={"error": f"Unknown sport: {sport}"}
+            )
+
+    elif league:
+
+        if league not in SPORT_CONFIG:
+            return JSONResponse(
+                status_code=400,
+                content={"error": f"Unknown league: {league}"}
+            )
+
+        leagues = [league]
+
+    else:
+        leagues = list(SPORT_CONFIG.keys())
+
+    # ---------------------------------
+    # GET DATE RANGE
+    # ---------------------------------
+
+    try:
+        if start_date:
+            first_date = pd.Timestamp(start_date).normalize()
+        else:
+            first_date = pd.Timestamp.now(tz="UTC").normalize()
+
+        if end_date:
+            last_date = pd.Timestamp(end_date).normalize()
+        else:
+            last_date = first_date + pd.Timedelta(days=6)
+
+        if last_date < first_date:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "End date must be on or after start date"}
+            )
+
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Invalid date range"}
+        )
+
+    # Pad dates by 1 day on each side
+    cache_start = first_date - pd.Timedelta(days=1)
+    cache_end = last_date + pd.Timedelta(days=1)
+
+    dates = [
+        date.strftime("%Y-%m-%d")
+        for date in pd.date_range(
+            cache_start,
+            cache_end,
+            freq="D",
+        )
+    ]
+
+    all_games = []
+
+    # ---------------------------------
+    # FETCH ALL CACHE HITS CONCURRENTLY
+    # ---------------------------------
+
+    cache_tasks = [
+        (current_league, date)
+        for current_league in leagues
+        for date in dates
+    ]
+
+    cache_keys = []
+    revision_keys = []
+    current_revisions = {}
+
+    for current_league in leagues:
+
+        revision = await run_in_threadpool(
+            get_processed_revision,
+            current_league,
+            request.state.dataset_slot,
+        )
+
+        current_revisions[current_league] = revision
+
+        for date in dates:
+
+            cache_keys.append(
+                make_cache_key(
+                    "games",
+                    version,
+                    {
+                        "league": current_league,
+                        "date": date,
+                        "timezone": timezone,
+                    },
+                )
+            )
+
+            revision_keys.append(
+                make_cache_key(
+                    "games-revision",
+                    version,
+                    {
+                        "league": current_league,
+                        "date": date,
+                        "timezone": timezone,
+                    },
+                )
+            )
+
+    cache_results, cached_revisions = await asyncio.gather(
+        run_in_threadpool(get_cached_many, cache_keys),
+        run_in_threadpool(get_cached_many, revision_keys),
+    )
+
+    cache_lookup = {
+        key: result
+        for key, result in zip(cache_tasks, cache_results)
+    }
+
+    revision_lookup = {
+        key: revision
+        for key, revision in zip(cache_tasks, cached_revisions)
+    }
+
+    stale_dates = {
+        current_league: []
+        for current_league in leagues
+    }
+
+    missing_dates = {
+        current_league: []
+        for current_league in leagues
+    }
+
+    for current_league in leagues:
+        for date in dates:
+
+            cached = cache_lookup[(current_league, date)]
+            cached_revision = revision_lookup[(current_league, date)]
+
+            if cached is None:
+                missing_dates[current_league].append(date)
+
+            elif cached_revision != current_revisions[current_league]:
+                stale_dates[current_league].append(date)
+
+    # ---------------------------------
+    # PROCESS ALL LEAGUES CONCURRENTLY
+    # ---------------------------------
+
+    league_results = await asyncio.gather(
+        *[
+            process_league_games(
+                current_league=current_league,
+                dates=dates,
+                cache_lookup=cache_lookup,
+                request=request,
+                version=version,
+                local_tz=local_tz,
+                timezone=timezone,
+            )
+            for current_league in leagues
+        ],
+        return_exceptions=True,
+    )
+
+    for current_league in leagues:
+
+        dates_to_refresh = stale_dates[current_league]
+
+        if not dates_to_refresh:
+            continue
+
+        refresh_key = (
+            request.state.dataset_slot,
+            version,
+            current_league,
+            timezone,
+            tuple(dates_to_refresh),
+            current_revisions[current_league],
+        )
+
+        if refresh_key in GAMES_REFRESH_TASKS:
+            continue
+
+        GAMES_REFRESH_TASKS.add(refresh_key)
+
+        background_tasks.add_task(
+            revalidate_games_cache,
+            refresh_key,
+            current_league,
+            dates_to_refresh,
+            request,
+            version,
+            local_tz,
+            timezone,
+            current_revisions[current_league],
+        )
+
+    print(
+        f"[GAMES TIMING] League processing: "
+        f"{time.perf_counter() - start_time:.4f}s"
+        f"\n\n{'-' * 65}\n",
+        flush=True,
+    )
+
+
+    all_games = []
+    failed_leagues = []
+
+    for current_league, league_result in zip(leagues, league_results):
+
+        if isinstance(league_result, asyncio.CancelledError):
+            raise league_result
+
+        if isinstance(league_result, Exception):
+            failed_leagues.append(current_league)
+
+            print(
+                f"[GAMES ERROR] {current_league.upper()} failed: "
+                f"{type(league_result).__name__}: {league_result}",
+                flush=True,
+            )
+
+            continue
+
+        all_games.extend(league_result)
+
+    for current_league, league_result in zip(leagues, league_results):
+
+        if isinstance(league_result, Exception):
+            continue
+
+        for date in missing_dates[current_league]:
+
+            revision_key = make_cache_key(
+                "games-revision",
+                version,
+                {
+                    "league": current_league,
+                    "date": date,
+                    "timezone": timezone,
+                },
+            )
+
+            await run_in_threadpool(
+                set_cached,
+                revision_key,
+                current_revisions[current_league],
+            )
+
+    if failed_leagues:
+        print(
+            f"[GAMES WARNING] Failed leagues: {', '.join(failed_leagues)}",
+            flush=True,
+        )
+
+    # If every league failed report a provider/service failure
+    # Empty list should mean processing succeeded but no games were found
+    if failed_leagues and len(failed_leagues) == len(leagues):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "Unable to retrieve games from any requested league.",
+                "failed_leagues": failed_leagues,
+            },
+        )
+
+
+    # ---------------------------------
+    # APPLY REQUEST FILTERS
+    # ---------------------------------
+
+    if all_games:
+        games_df = pd.DataFrame(all_games)
+
+        if game_id:
+            games_df = games_df[
+                games_df["game_id"].astype(str) == str(game_id)
+            ]
+
+        if team:
+            games_df = games_df[
+                (games_df["home_name"] == team) |
+                (games_df["away_name"] == team)
+            ]
+
+        games_df = games_df.astype(object).where(
+            pd.notna(games_df),
+            None,
+        )
+
+        result = games_df.to_dict(
+            orient="records"
+        )
+
+    else:
+        result = []
+
+    print(
+        f"[GAMES TIMING] Filtering and DataFrame: "
+        f"{time.perf_counter() - start_time:.4f}s | "
+        f"Games: {len(result)}"
+        f"\n\n{'-' * 65}\n",
+        flush=True,
+    )
+
+    # ---------------------------------
+    # APPLY LATEST LIVE SCORES (BATCHED)
+    # ---------------------------------
+
+    score_games = [
+        game for game in result
+        if game.get("date") and game.get("league")
+    ]
+
+    score_keys = []
+
+    for game in score_games:
+        timestamp = pd.Timestamp(game["date"])
+
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.tz_localize("UTC")
+
+        cache_date = timestamp.tz_convert(
+            ZoneInfo("America/Toronto")
+        ).strftime("%Y-%m-%d")
+
+        score_keys.append(
+            make_cache_key(
+                "live-score",
+                1,
+                {
+                    "league": game["league"],
+                    "game_id": str(game["game_id"]),
+                    "date": cache_date,
+                },
+            )
+        )
+
+    score_results = await run_in_threadpool(
+        get_cached_many,
+        score_keys,
+    )
+
+    print(
+        f"[GAMES TIMING] Live-score lookup: "
+        f"{time.perf_counter() - start_time:.4f}s | "
+        f"Keys: {len(score_keys)}"
+        f"\n\n{'-' * 65}\n",
+        flush=True,
+    )
+
+    for game, cached_score in zip(score_games, score_results):
+        apply_cached_live_score(game, cached_score)
+
+    # ---------------------------------
+    # CACHE COMPLETE REQUEST
+    # ---------------------------------
+
+    elapsed = time.perf_counter() - start_time
+
+
+    return cached_response(result)
+
+
+
+async def game(
+    game_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
+    league = request.query_params.get("league")
+    date = request.query_params.get("date")
+
+    if not league:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "League is required"},
+        )
+
+    if not date:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Date is required"},
+        )
+
+    force_refresh = (
+        request.query_params.get(
+            "force_refresh",
+            "false",
+        ).lower() == "true"
+    )
+
+    # ---------------------------------
+    # GAME-EXCLUSIVE DATA
+    # ---------------------------------
+
+    game_data = await process_game(
+        game_id=game_id,
+        league=league,
+        date=date,
+        request=request,
+        force_refresh=force_refresh,
+    )
+
+    if isinstance(game_data, JSONResponse):
+        return game_data
+
+    # ---------------------------------
+    # HOME AND AWAY TEAM DATA
+    # ---------------------------------
+
+    try:
+        team_data = await build_game_teams(
+            league=league,
+            game_data=game_data,
+            request=request,
+        )
+
+    except InterruptedError:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Team prediction cancelled",
+            },
+        )
+
+    except Exception as error:
+        print(
+            f"[NEW GAME] Team assembly failed: {error}",
+            flush=True,
+        )
+
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": "Failed to build game team data",
+            },
+        )
+
+    # ---------------------------------
+    # FINAL RESPONSE
+    # ---------------------------------
+
+    return {
+        "game": game_data,
+        "home_team": team_data["home_team"],
+        "away_team": team_data["away_team"],
+    }
+
+
+
+async def game_score(game_id: str, request: Request):
+
+    league = request.query_params.get("league")
+    game_date = request.query_params.get("date")
+
+    if not league:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Missing league"}
+        )
+
+    if not game_date:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Missing date"}
+        )
+
+    if league not in SPORT_CONFIG:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Unknown league: {league}"}
+        )
+
+    try:
+        parsed_date = pd.Timestamp(game_date)
+
+        if parsed_date.tzinfo is None:
+            cache_date = parsed_date.strftime("%Y-%m-%d")
+        else:
+            cache_date = parsed_date.tz_convert(
+                ZoneInfo("America/Toronto")
+            ).strftime("%Y-%m-%d")
+
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Invalid date"}
+        )
+
+    score_cache_key = make_cache_key(
+        "live-score",
+        1,  # Stable version; independent of prediction versions
+        {
+            "league": league,
+            "game_id": str(game_id),
+            "date": cache_date,
+        },
+    )
+
+    version = request.state.cache_version
+
+    score_start = time.perf_counter()
+
+    # ---------------------------------
+    # CHECK REDIS BEFORE READING CSV
+    # ---------------------------------
+
+    cached_score = get_cached(score_cache_key)
+
+    if cached_score is not None:
+
+        fetched_at = cached_score.get("fetched_at")
+
+        is_completed = cached_score.get("actual_slop") is not None
+
+        is_fresh = (
+            fetched_at is not None
+            and time.time() - float(fetched_at) < LIVE_SCORE_CACHE_SECONDS
+        )
+
+        if is_completed or is_fresh:
+
+            print(
+                f"SCORE {game_id}: returning Redis cache "
+                f"(completed={is_completed}, fresh={is_fresh})\n"
+                f"\n{'-' * 65}\n",
+                flush=True,
+            )
+
+            return cached_response({
+                "game_id": int(game_id),
+                "home_score": cached_score.get("home_score"),
+                "away_score": cached_score.get("away_score"),
+                "actual_slop": cached_score.get("actual_slop"),
+                "actual_watchability": cached_score.get("actual_watchability"),
+                "watchability_percentile": cached_score.get("watchability_percentile"),
+                "slop_percentile": cached_score.get("slop_percentile"),
+                "status": cached_score.get("status"),
+                "game_phase": cached_score.get("game_phase"),
+                "phase_detail": cached_score.get("phase_detail"),
+                "phase_remaining": cached_score.get("phase_remaining"),
+            })
+
+    print(f"SCORE {game_id}: starting CSV read", flush=True)
+
+    # ---------------------------------
+    # CHECK PROCESSED CSV FOR COMPLETED GAME
+    # ---------------------------------
+
+    _, processed_path = get_dataset_paths(
+        league,
+        request.state.dataset_slot,
+    )
+
+    processed = await run_in_threadpool(
+        get_processed_data,
+        processed_path,
+    )
+
+    processed = processed.copy()
+
+    if "game_phase" not in processed.columns:
+        processed["game_phase"] = -1
+
+    if "phase_detail" not in processed.columns:
+        processed["phase_detail"] = None
+
+    print(
+        f"SCORE {game_id}: CSV read took "
+        f"{time.perf_counter() - score_start:.3f}s",
+        flush=True,
+    )
+
+    processed["game_id"] = (
+        processed["game_id"]
+        .astype(str)
+        .str.replace(r"\.0$", "", regex=True)
+    )
+
+    completed_game = processed[
+        processed["game_id"] == str(game_id)
+    ]
+
+    if not completed_game.empty:
+
+        completed_game = completed_game.iloc[-1]
+
+        if pd.notna(completed_game["actual_slop"]):
+
+            home_score = (
+                int(completed_game["home_score"])
+                if pd.notna(completed_game["home_score"])
+                else None
+            )
+
+            away_score = (
+                int(completed_game["away_score"])
+                if pd.notna(completed_game["away_score"])
+                else None
+            )
+
+            actual_slop = float(completed_game["actual_slop"])
+
+            actual_watchability = (
+                float(completed_game["actual_watchability"])
+                if pd.notna(completed_game["actual_watchability"])
+                else None
+            )
+
+            watchability_percentile = (
+                float(completed_game["watchability_percentile"])
+                if pd.notna(completed_game["watchability_percentile"])
+                else None
+            )
+
+            slop_percentile = (
+                float(completed_game["slop_percentile"])
+                if pd.notna(completed_game["slop_percentile"])
+                else None
+            )
+
+            status = (
+                cached_score.get("status")
+                if cached_score is not None else None
+            )
+
+            game_phase = (
+                int(completed_game["game_phase"])
+                if pd.notna(completed_game["game_phase"])
+                else (
+                    cached_score.get("game_phase")
+                    if cached_score is not None else None
+                )
+            )
+
+            phase_detail = (
+                completed_game["phase_detail"]
+                if pd.notna(completed_game["phase_detail"])
+                else (
+                    cached_score.get("phase_detail")
+                    if cached_score is not None else None
+                )
+            )
+
+            phase_remaining = (
+                cached_score.get("phase_remaining")
+                if cached_score is not None else None
+            )
+
+            print(
+                f"Completed game found in processed CSV: "
+                f"{league} / Game {game_id} "
+                f"({home_score}-{away_score})",
+                flush=True,
+            )
+
+            # ---------------------------------
+            # UPDATE PER-DATE REDIS CACHE
+            # ---------------------------------
+
+            date_cache_key = make_cache_key(
+                "games",
+                version,
+                {
+                    "league": league,
+                    "date": cache_date,
+                    "timezone": "America/Toronto",
+                }
+            )
+
+            cached_games = get_cached(date_cache_key)
+
+            if cached_games is not None:
+
+                for cached_game in cached_games:
+
+                    if str(cached_game.get("game_id")) == str(game_id):
+
+                        cached_game["home_score"] = home_score
+                        cached_game["away_score"] = away_score
+                        cached_game["actual_slop"] = actual_slop
+                        cached_game["actual_watchability"] = actual_watchability
+                        cached_game["watchability_percentile"] = watchability_percentile
+                        cached_game["slop_percentile"] = slop_percentile
+                        cached_game["status"] = status
+                        cached_game["game_phase"] = game_phase
+                        cached_game["phase_detail"] = phase_detail
+                        cached_game["phase_remaining"] = phase_remaining
+
+                        set_cached(
+                            date_cache_key,
+                            cached_games,
+                        )
+
+                        print(
+                            f"Updated completed game in date cache: "
+                            f"{league} / Game {game_id}",
+                            flush=True,
+                        )
+
+                        break
+
+            # ---------------------------------
+            # UPDATE INDIVIDUAL GAME CACHE
+            # ---------------------------------
+
+            game_cache_key = make_cache_key(
+                "game",
+                version,
+                {
+                    "game_id": game_id,
+                    "league": league,
+                    "date": cache_date,
+                },
+            )
+
+            cached_game = get_cached(game_cache_key)
+
+            if cached_game is not None:
+
+                cached_game["home_score"] = home_score
+                cached_game["away_score"] = away_score
+                cached_game["actual_slop"] = actual_slop
+                cached_game["actual_watchability"] = actual_watchability
+                cached_game["watchability_percentile"] = watchability_percentile
+                cached_game["slop_percentile"] = slop_percentile
+                cached_game["status"] = status
+                cached_game["game_phase"] = game_phase
+                cached_game["phase_detail"] = phase_detail
+                cached_game["phase_remaining"] = phase_remaining
+
+                set_cached(
+                    game_cache_key,
+                    cached_game,
+                )
+
+                print(
+                    f"Updated completed game detail cache: "
+                    f"{league} / Game {game_id}",
+                    flush=True,
+                )
+
+            set_cached(
+                score_cache_key,
+                {
+                    "game_id": int(game_id),
+                    "home_score": home_score,
+                    "away_score": away_score,
+                    "status": status,
+                    "game_phase": game_phase,
+                    "phase_detail": phase_detail,
+                    "phase_remaining": phase_remaining,
+                    "actual_slop": actual_slop,
+                    "actual_watchability": actual_watchability,
+                    "watchability_percentile": watchability_percentile,
+                    "slop_percentile": slop_percentile,
+                },
+                ttl=86400,
+            )
+
+            return cached_response({
+                "game_id": int(game_id),
+                "home_score": home_score,
+                "away_score": away_score,
+                "status": status,
+                "game_phase": game_phase,
+                "phase_detail": phase_detail,
+                "phase_remaining": phase_remaining,
+                "actual_slop": actual_slop,
+                "actual_watchability": actual_watchability,
+                "watchability_percentile": watchability_percentile,
+                "slop_percentile": slop_percentile,
+            })
+
+    # ---------------------------------
+    # GET EXISTING REDIS SCORE
+    # ---------------------------------
+
+    cached_home_score = (
+        cached_score.get("home_score")
+        if cached_score is not None else None
+    )
+    cached_away_score = (
+        cached_score.get("away_score")
+        if cached_score is not None else None
+    )
+    cached_status = (
+        cached_score.get("status")
+        if cached_score is not None else None
+    )
+    cached_game_phase = (
+        cached_score.get("game_phase")
+        if cached_score is not None else None
+    )
+
+    cached_phase_detail = (
+        cached_score.get("phase_detail")
+        if cached_score is not None else None
+    )
+
+    cached_phase_remaining = (
+        cached_score.get("phase_remaining")
+        if cached_score is not None else None
+    )
+
+    game_data = None
+
+    # ---------------------------------
+    # GET GAME METADATA AND CACHE FALLBACKS
+    # ---------------------------------
+
+    date_cache_key = make_cache_key(
+        "games",
+        version,
+        {
+            "league": league,
+            "date": cache_date,
+            "timezone": "America/Toronto",
+        }
+    )
+
+    cached_games = get_cached(date_cache_key)
+
+    if cached_games is not None:
+        for cached_game in cached_games:
+
+            if str(cached_game.get("game_id")) == str(game_id):
+
+                # Preserve data for inserting missing raw CSV row
+                game_data = dict(cached_game)
+
+                if cached_home_score is None:
+                    cached_home_score = cached_game.get("home_score")
+
+                if cached_away_score is None:
+                    cached_away_score = cached_game.get("away_score")
+
+                if cached_status is None:
+                    cached_status = cached_game.get("status")
+
+                if cached_game_phase is None:
+                    cached_game_phase = cached_game.get("game_phase")
+
+                if cached_phase_detail is None:
+                    cached_phase_detail = cached_game.get("phase_detail")
+
+                if cached_phase_remaining is None:
+                    cached_phase_remaining = cached_game.get("phase_remaining")
+
+                break
+
+    # ---------------------------------
+    # ALWAYS FETCH A FRESH LIVE SCORE
+    # ---------------------------------
+
+    provider_start = time.perf_counter()
+    print(f"SCORE {game_id}: fetching provider score", flush=True)
+
+    try:
+        async with LIVE_SCORE_SEMAPHORE:
+            score = await run_in_threadpool(
+                get_live_score,
+                league,
+                game_id,
+                game_date,
+            )
+    except Exception as e:
+        print(f"Live score provider failed: {e}", flush=True)
+        score = {}
+
+    print(
+        f"SCORE {game_id}: provider took "
+        f"{time.perf_counter() - provider_start:.3f}s",
+        flush=True,
+    )
+
+    score = score or {}
+
+    if league == "pwhl":
+        print(
+            f"PWHL SCORE DEBUG {game_id}: "
+            f"provider={score}, "
+            f"cached_phase={cached_game_phase}, "
+            f"cached_detail={cached_phase_detail}",
+            flush=True,
+        )
+
+    # Provider values take priority; cached values are fallbacks.
+    home_score = (
+        score.get("home_score")
+        if score.get("home_score") is not None
+        else cached_home_score
+    )
+
+    away_score = (
+        score.get("away_score")
+        if score.get("away_score") is not None
+        else cached_away_score
+    )
+
+    status = (
+        score.get("status")
+        if score.get("status") is not None
+        else cached_status
+    )
+
+    game_phase = (
+        score.get("game_phase")
+        if score.get("game_phase") is not None
+        else cached_game_phase
+    )
+
+    phase_detail = (
+        score.get("phase_detail")
+        if score.get("phase_detail") is not None
+        else cached_phase_detail
+    )
+
+    phase_remaining = (
+        score.get("phase_remaining")
+        if score.get("phase_remaining") is not None
+        else cached_phase_remaining
+    )
+
+    # ---------------------------------
+    # PERSIST NEWLY COMPLETED GAME (BATCHED)
+    # ---------------------------------
+
+    is_completed = (
+        home_score is not None
+        and away_score is not None
+        and is_final_game_status(status)
+    )
+
+    if is_completed:
+
+        print(
+            f"SCORE {game_id}: game completed; "
+            f"queuing for batch persistence",
+            flush=True,
+        )
+
+        slot = request.state.dataset_slot
+
+        # Release this requests reader lease BEFORE waiting for batch
+        # Otherwise the batch writer could wait on requests that are
+        # themselves waiting for batch to finish
+        try:
+            await run_in_threadpool(
+                release_dataset_reader,
+                slot,
+            )
+
+            request.state.dataset_reader_released = True
+
+        except Exception as e:
+            print(
+                f"SCORE {game_id}: failed to release dataset reader: {e}",
+                flush=True,
+            )
+
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "Could not release dataset reader"
+                },
+            )
+
+        try:
+            result = await enqueue_completed_game(
+                league=league,
+                slot=slot,
+                game={
+                    "game_id": game_id,
+                    "home_score": home_score,
+                    "away_score": away_score,
+                    "game_phase": game_phase,
+                    "phase_detail": phase_detail,
+                    "game_data": game_data,
+                },
+            )
+
+        except Exception as e:
+            print(
+                f"SCORE {game_id}: batched persistence failed: {e}",
+                flush=True,
+            )
+
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "error": "Could not persist completed game"
+                },
+            )
+
+        print(
+            f"SCORE {game_id}: successfully persisted through batch",
+            flush=True,
+        )
+
+        # ---------------------------------
+        # REFRESH BOTH TEAM CACHES
+        # ---------------------------------
+
+        base_url = os.environ.get("NEXT_PUBLIC_API_URL")
+        secret = os.environ.get("CACHE_WARM_KEY")
+
+        if base_url and secret:
+
+            home_name = (
+                game_data.get("home_name")
+                if game_data else None
+            )
+
+            away_name = (
+                game_data.get("away_name")
+                if game_data else None
+            )
+
+            home_id = (
+                game_data.get("home_id")
+                if game_data else None
+            )
+
+            away_id = (
+                game_data.get("away_id")
+                if game_data else None
+            )
+
+            teams_to_refresh = [
+                (home_name, home_id),
+                (away_name, away_id),
+            ]
+
+            for team_name, team_id in teams_to_refresh:
+
+                if not team_name:
+                    print(
+                        f"[TEAM CACHE] Missing team name for "
+                        f"{league} / Game {game_id}",
+                        flush=True,
+                    )
+                    continue
+
+                try:
+                    await run_in_threadpool(
+                        refresh_team_cache,
+                        base_url,
+                        secret,
+                        version,
+                        league,
+                        team_name,
+                        team_id,
+                    )
+
+                except Exception as exc:
+                    print(
+                        f"[TEAM CACHE] FAILED to refresh "
+                        f"{league} / {team_name}: {repr(exc)}"
+                        f"\n\n{'-' * 65}\n",
+                        flush=True,
+                    )
+
+        else:
+            print(
+                "[TEAM CACHE] Missing NEXT_PUBLIC_API_URL or "
+                "CACHE_WARM_KEY. Skipping team refresh."
+                f"\n\n{'-' * 65}\n",
+                flush=True,
+            )
+
+        return cached_response({
+            "game_id": int(game_id),
+            "home_score": result["home_score"],
+            "away_score": result["away_score"],
+            "status": encode_game_status("FINAL"),
+            "game_phase": result.get("game_phase", game_phase),
+            "phase_detail": result.get("phase_detail", phase_detail),
+            "phase_remaining": phase_remaining,
+            "actual_slop": result["actual_slop"],
+            "actual_watchability": result["actual_watchability"],
+            "watchability_percentile": result["watchability_percentile"],
+            "slop_percentile": result["slop_percentile"],
+        })
+
+    # ---------------------------------
+    # UPDATE LIVE-SCORE CACHE
+    # ---------------------------------
+
+    if any(
+        score.get(field) is not None
+        for field in (
+            "home_score",
+            "away_score",
+            "status",
+            "game_phase",
+            "phase_detail",
+            "phase_remaining",
+        )
+    ):
+        set_cached(
+            score_cache_key,
+            {
+                "game_id": int(game_id),
+                "home_score": home_score,
+                "away_score": away_score,
+                "status": status,
+                "game_phase": game_phase,
+                "phase_detail": phase_detail,
+                "phase_remaining": phase_remaining,
+                "actual_slop": (
+                    cached_score.get("actual_slop")
+                    if cached_score is not None else None
+                ),
+                "actual_watchability": (
+                    cached_score.get("actual_watchability")
+                    if cached_score is not None else None
+                ),
+                "watchability_percentile": (
+                    cached_score.get("watchability_percentile")
+                    if cached_score is not None else None
+                ),
+                "slop_percentile": (
+                    cached_score.get("slop_percentile")
+                    if cached_score is not None else None
+                ),
+                "fetched_at": time.time(),
+            },
+            ttl=86400,
+        )
+
+    # ---------------------------------
+    # UPDATE PER-DATE REDIS CACHE
+    # ---------------------------------
+
+    if cached_games is not None:
+        for cached_game in cached_games:
+            if str(cached_game.get("game_id")) == str(game_id):
+                cached_game["home_score"] = home_score
+                cached_game["away_score"] = away_score
+                cached_game["status"] = status
+                cached_game["game_phase"] = game_phase
+                cached_game["phase_detail"] = phase_detail
+                cached_game["phase_remaining"] = phase_remaining
+
+                set_cached(date_cache_key, cached_games)
+                break
+
+    # ---------------------------------
+    # UPDATE INDIVIDUAL GAME CACHE
+    # ---------------------------------
+
+    game_cache_key = make_cache_key(
+        "game",
+        version,
+        {
+            "game_id": game_id,
+            "league": league,
+            "date": cache_date,
+        },
+    )
+
+    cached_game_detail = get_cached(game_cache_key)
+
+    if cached_game_detail is not None:
+        cached_game_detail["home_score"] = home_score
+        cached_game_detail["away_score"] = away_score
+        cached_game_detail["status"] = status
+        cached_game_detail["game_phase"] = game_phase
+        cached_game_detail["phase_detail"] = phase_detail
+        cached_game_detail["phase_remaining"] = phase_remaining
+
+        set_cached(game_cache_key, cached_game_detail)
+
+
+    print(
+        f"SCORE {game_id}: total took "
+        f"{time.perf_counter() - score_start:.3f}s\n"
+        f"\n{'-' * 65}\n",
+        flush=True,
+    )
+
+    return cached_response({
+        "game_id": int(game_id),
+        "home_score": home_score,
+        "away_score": away_score,
+        "status": status,
+        "game_phase": game_phase,
+        "phase_detail": phase_detail,
+        "phase_remaining": phase_remaining,
+        "actual_slop": None,
+        "actual_watchability": None,
+        "watchability_percentile": None,
+        "slop_percentile": None,
+    })
+
+
+

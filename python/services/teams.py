@@ -184,6 +184,7 @@ def get_teams(league, raw_path=None, processed_path=None):
     # ---------------------------------
 
     required_columns = [
+        "game_id",
         "home_name",
         "home_id",
         "away_name",
@@ -202,22 +203,155 @@ def get_teams(league, raw_path=None, processed_path=None):
         )
 
     # ---------------------------------
-    # GET CURRENT AND PREVIOUS SEASON
+    # LOAD PROCESSED DATASET
+    # ---------------------------------
+
+    if processed_path is None:
+        raise ValueError(
+            f"{league.upper()} processed dataset path was not provided"
+        )
+
+    print(
+        f"[GET_TEAMS] Loading processed data from {processed_path}",
+        flush=True,
+    )
+
+    processed_df = get_processed_data(processed_path).copy()
+
+    required_processed_columns = [
+        "game_id",
+        "season",
+        "date",
+        "home_id",
+        "away_id",
+        "home_full_name",
+        "away_full_name",
+        "home_score",
+        "away_score",
+        "actual_slop",
+        "home_badness",
+        "away_badness",
+    ]
+
+    missing = [
+        column for column in required_processed_columns
+        if column not in processed_df.columns
+    ]
+
+    if missing:
+        raise ValueError(
+            f"{league.upper()} processed dataset missing columns: {missing}"
+        )
+
+    # ---------------------------------
+    # NORMALIZE SEASON DATA
     # ---------------------------------
 
     df["season"] = pd.to_numeric(
         df["season"],
         errors="coerce",
+    ).astype("Int64")
+
+    processed_df["season"] = pd.to_numeric(
+        processed_df["season"],
+        errors="coerce",
     )
 
+    # Normalize game IDs for matching.
+    df["game_id"] = (
+        df["game_id"]
+        .astype("string")
+        .str.replace(r"\.0$", "", regex=True)
+        .str.strip()
+    )
+
+    processed_df["game_id"] = (
+        processed_df["game_id"]
+        .astype("string")
+        .str.replace(r"\.0$", "", regex=True)
+        .str.strip()
+    )
+
+    # ---------------------------------
+    # FILL MISSING RAW SEASONS
+    # FROM PROCESSED DATA
+    # ---------------------------------
+
+    # First match individual games by game_id.
+    processed_seasons = (
+        processed_df[
+            ["game_id", "season"]
+        ]
+        .dropna(subset=["game_id", "season"])
+        .drop_duplicates(
+            subset=["game_id"],
+            keep="last",
+        )
+        .set_index("game_id")["season"]
+    )
+
+    missing_seasons = df["season"].isna()
+
+    game_id_seasons = pd.to_numeric(
+        df.loc[missing_seasons, "game_id"].map(processed_seasons),
+        errors="coerce",
+    ).astype("Int64")
+
+    df.loc[missing_seasons, "season"] = game_id_seasons
+
+    # Some raw schedules contain games that are not yet represented in processed data
+    # For those, use season_id to identify their season when that column is available.
+    if (
+        "season_id" in df.columns
+        and "season_id" in processed_df.columns
+    ):
+
+        df["season_id"] = (
+            df["season_id"]
+            .astype("string")
+            .str.strip()
+        )
+
+        processed_df["season_id"] = (
+            processed_df["season_id"]
+            .astype("string")
+            .str.strip()
+        )
+
+        season_id_mapping = (
+            processed_df[
+                ["season_id", "season"]
+            ]
+            .dropna(subset=["season_id", "season"])
+            .drop_duplicates(
+                subset=["season_id"],
+                keep="last",
+            )
+            .set_index("season_id")["season"]
+        )
+
+        missing_seasons = df["season"].isna()
+
+        season_id_seasons = pd.to_numeric(
+            df.loc[missing_seasons, "season_id"].map(season_id_mapping),
+            errors="coerce",
+        ).astype("Int64")
+
+        df.loc[missing_seasons, "season"] = season_id_seasons
+
+    # ---------------------------------
+    # GET CURRENT AND PREVIOUS SEASONS
+    # ---------------------------------
+
     valid_seasons = sorted(
-        df["season"].dropna().unique(),
+        processed_df["season"].dropna().unique(),
         reverse=True,
     )
 
     if not valid_seasons:
         raise ValueError(
-            f"{league.upper()} has no valid season values"
+            f"{league.upper()} has no valid season values "
+            "in the processed dataset"
         )
 
     allowed_seasons = valid_seasons[:2]
@@ -225,6 +359,12 @@ def get_teams(league, raw_path=None, processed_path=None):
     season_df = df[
         df["season"].isin(allowed_seasons)
     ].copy()
+
+    if season_df.empty:
+        raise ValueError(
+            f"{league.upper()} has no raw schedule games "
+            f"matching processed seasons {allowed_seasons}"
+        )
 
     # ---------------------------------
     # EXCLUDE WNBA ALL-STAR TEAMS
@@ -267,46 +407,6 @@ def get_teams(league, raw_path=None, processed_path=None):
     if df.empty:
         return []
 
-    # ---------------------------------
-    # LOAD PROCESSED DATASET
-    # ---------------------------------
-
-    if processed_path is None:
-        raise ValueError(
-            f"{league.upper()} processed dataset path was not provided"
-        )
-
-    print(
-        f"[GET_TEAMS] Loading processed data from {processed_path}",
-        flush=True,
-    )
-
-    processed_df = get_processed_data(processed_path).copy()
-
-    required_processed_columns = [
-        "game_id",
-        "season",
-        "date",
-        "home_id",
-        "away_id",
-        "home_full_name",
-        "away_full_name",
-        "home_score",
-        "away_score",
-        "actual_slop",
-        "home_badness",
-        "away_badness",
-    ]
-
-    missing = [
-        column for column in required_processed_columns
-        if column not in processed_df.columns
-    ]
-
-    if missing:
-        raise ValueError(
-            f"{league.upper()} processed dataset missing columns: {missing}"
-        )
 
     # Normalize IDs so merges work even if CSVs infer different ID types.
     processed_df["home_id"] = (

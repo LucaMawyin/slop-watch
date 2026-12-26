@@ -1,11 +1,9 @@
-
 import { useEffect, useState } from "react";
 
-export default function ProgressLine(props: { 
-    progress: number, 
+export default function ProgressLine(props: {
+    progress: number,
     progressColour: string,
 }) {
-
     const [scale, setScale] = useState(0);
 
     useEffect(() => {
@@ -19,16 +17,14 @@ export default function ProgressLine(props: {
             <div
                 className="
                     h-full
-                    w-full
                     rounded-full
-                    origin-left
-                    transition-transform
+                    transition-[width]
                     duration-1000
                     ease-out
                 "
                 style={{
                     backgroundColor: props.progressColour,
-                    transform: `scaleX(${scale})`,
+                    width: `${scale * 100}%`,
                 }}
             />
         </div>

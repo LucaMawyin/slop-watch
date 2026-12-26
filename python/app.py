@@ -38,7 +38,7 @@ from routes.update import (
     update_model_route as handle_update_model,
 )
 
-from routes.games import (
+from routes.games_new import (
     games as handle_games,
     game as handle_game,
     game_score as handle_game_score,
