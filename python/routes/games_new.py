@@ -1804,15 +1804,6 @@ async def game_score(game_id: str, request: Request):
 
     score = score or {}
 
-    if league == "pwhl":
-        print(
-            f"PWHL SCORE DEBUG {game_id}: "
-            f"provider={score}, "
-            f"cached_phase={cached_game_phase}, "
-            f"cached_detail={cached_phase_detail}",
-            flush=True,
-        )
-
     # Provider values take priority; cached values are fallbacks.
     home_score = (
         score.get("home_score")

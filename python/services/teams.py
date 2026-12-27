@@ -1342,16 +1342,6 @@ def build_team_result(
             league,
         )
 
-        print(
-            f"TEAM RECORD DEBUG {league} / {team_full_name}: "
-            f"Season={season}, "
-            f"Games={record_stats['games_played']}, "
-            f"Record={record_stats['record']}, "
-            f"Points={record_stats['points']}, "
-            f"Point Diff={record_stats['point_diff']}",
-            flush=True,
-        )
-
     # ---------------------------------
     # RECENT & UPCOMING GAMES
     # ---------------------------------
