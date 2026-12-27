@@ -373,14 +373,6 @@ async def build_game_teams(
         slot,
     )
 
-    print(
-        f"\n[NEW GAME DATASET DEBUG] "
-        f"League={league} | Slot={slot} | Version={version}",
-        flush=True,
-    )
-    print(f"Raw path: {raw_path}", flush=True)
-    print(f"Processed path: {processed_path}", flush=True)
-
     # ---------------------------------
     # GET TEAM IDENTIFIERS
     # ---------------------------------

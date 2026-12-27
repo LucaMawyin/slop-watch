@@ -344,14 +344,27 @@ def get_teams(league, raw_path=None, processed_path=None):
     # ---------------------------------
 
     valid_seasons = sorted(
-        processed_df["season"].dropna().unique(),
+        pd.to_numeric(
+            processed_df["season"],
+            errors="coerce",
+        ).dropna().astype(int).unique(),
         reverse=True,
     )
+
+    # Fall back to raw season values if processed seasons are unavailable.
+    if not valid_seasons:
+        valid_seasons = sorted(
+            pd.to_numeric(
+                df["season"],
+                errors="coerce",
+            ).dropna().astype(int).unique(),
+            reverse=True,
+        )
 
     if not valid_seasons:
         raise ValueError(
             f"{league.upper()} has no valid season values "
-            "in the processed dataset"
+            "in either the processed or raw dataset"
         )
 
     allowed_seasons = valid_seasons[:2]

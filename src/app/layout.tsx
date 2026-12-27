@@ -87,8 +87,11 @@ export default function RootLayout({
         "@context": "https://schema.org",
         "@type": "WebSite",
         "@id": `${siteUrl}/#website`,
-        name: "Slop Watch Sports",
-        alternateName: "Slop Watch",
+        name: "Slop Watch",
+        alternateName: [
+            "Slop Watch Sports",
+            "SlopWatch",
+        ],
         url: siteUrl,
         description,
         publisher: {
@@ -100,8 +103,11 @@ export default function RootLayout({
         "@context": "https://schema.org",
         "@type": "Organization",
         "@id": `${siteUrl}/#organization`,
-        name: "Slop Watch Sports",
-        alternateName: "Slop Watch Sports",
+        name: "Slop Watch",
+        alternateName: [
+            "Slop Watch Sports",
+            "SlopWatch",
+        ],
         url: siteUrl,
         description,
         logo: `${siteUrl}/og-image.png`,

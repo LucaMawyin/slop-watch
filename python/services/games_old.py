@@ -22,7 +22,13 @@ warnings.filterwarnings("ignore", category=DtypeWarning)
 pd.set_option("display.max_rows", None)
 
 
-def get_game_outcomes(home_score, away_score, game_phase, config):
+def get_game_outcomes(
+    home_score,
+    away_score,
+    game_phase,
+    config,
+    phase_detail=None,
+):
 
     if home_score > away_score:
         winner = "home"
@@ -43,20 +49,36 @@ def get_game_outcomes(home_score, away_score, game_phase, config):
         "away": None,
     }
 
+    available_outcomes = set(config["outcomes"])
+
+    # Identify overtime or shootout games
     is_overtime = game_phase in {
         GAME_PHASES["OVERTIME"],
         GAME_PHASES["SHOOTOUT"],
     }
 
-    # PWHL distinguishes overtime wins from regulation wins
-    if is_overtime and "overtime_wins" in config["outcomes"]:
-        outcomes[winner] = "overtime_wins"
+    detail = str(phase_detail or "").upper()
+
+    if any(term in detail for term in ["OVERTIME", "SHOOTOUT"]):
+        is_overtime = True
+
+    if is_overtime:
+        # Each side is classified independently based on
+        # the outcomes supported by its league configuration
+        outcomes[winner] = (
+            "overtime_wins"
+            if "overtime_wins" in available_outcomes
+            else "wins"
+        )
+
+        outcomes[loser] = (
+            "overtime_losses"
+            if "overtime_losses" in available_outcomes
+            else "losses"
+        )
+
     else:
         outcomes[winner] = "wins"
-
-    if is_overtime and "overtime_losses" in config["outcomes"]:
-        outcomes[loser] = "overtime_losses"
-    else:
         outcomes[loser] = "losses"
 
     return outcomes
@@ -179,6 +201,18 @@ def add_season_type(df, league):
     method = config["method"]
 
     df = df.copy()
+
+    if league == "pwhl" and "season_type" in df.columns:
+        df["season_type"] = pd.to_numeric(
+            df["season_type"],
+            errors="coerce",
+        ).fillna(2)
+
+        df["is_postseason"] = (
+            df["season_type"] == 3
+        ).astype(int)
+
+        return df
 
     if method == "provider":
 
@@ -431,6 +465,84 @@ def get_game_phase(row, league):
     return encode_game_phase(phase), phase_detail
 
 
+def normalize_game_season(df, league):
+    df = df.copy()
+
+    if "season" not in df.columns:
+        df["season"] = pd.NA
+
+    df["season"] = pd.to_numeric(
+        df["season"],
+        errors="coerce",
+    ).astype("Int64")
+
+    if league == "pwhl":
+
+        if "season_id" not in df.columns:
+            raise ValueError(
+                "PWHL data is missing season_id; cannot derive season"
+            )
+
+        season_id = pd.to_numeric(
+            df["season_id"],
+            errors="coerce",
+        )
+
+        start_season = SPORT_CONFIG[league].get(
+            "schedule_start_season"
+        )
+
+        if start_season is None:
+            raise ValueError(
+                "PWHL schedule_start_season is not configured"
+            )
+
+        # Season IDs repeat in groups of three:
+        # 1 = preseason, 2 = regular season, 3 = postseason.
+        # 4 = next season preseason, etc.
+        derived_season = (
+            (season_id - 1) // 3 + int(start_season)
+        )
+
+        missing_season = df["season"].isna()
+
+        df.loc[missing_season, "season"] = (
+            derived_season.loc[missing_season]
+            .astype("Int64")
+        )
+
+        # Derive season type from the season ID.
+        # 1 = preseason, 2 = regular season, 3 = postseason
+        derived_season_type = (
+            (season_id - 1) % 3 + 1
+        )
+
+        if "season_type" not in df.columns:
+            df["season_type"] = pd.NA
+
+        df["season_type"] = pd.to_numeric(
+            df["season_type"],
+            errors="coerce",
+        ).astype("Int64")
+
+        missing_season_type = df["season_type"].isna()
+
+        df.loc[missing_season_type, "season_type"] = (
+            derived_season_type.loc[missing_season_type]
+            .astype("Int64")
+        )
+
+    if df["season"].isna().any():
+        missing_count = int(df["season"].isna().sum())
+
+        raise ValueError(
+            f"{league.upper()} has {missing_count} games "
+            "with missing season values after normalization"
+        )
+
+    return df
+
+
 def get_games(
     league="nba", 
     raw_path=None
@@ -439,6 +551,11 @@ def get_games(
     raw_path = Path(raw_path or SPORT_CONFIG[league]["output"])
 
     df = pd.read_csv(raw_path)
+
+    df = normalize_game_season(
+        df=df,
+        league=league,
+    )
 
     # ---------------------------------
     # GAME STATUS AND PHASE
@@ -568,6 +685,17 @@ def get_performance(
             "to calculate team performance"
         )
 
+    if league == "pwhl":
+        games = games[
+            games["season_type"] == 2
+        ].copy()
+
+        if games.empty:
+            raise ValueError(
+                "PWHL: no completed regular-season games available "
+                "to calculate team performance"
+            )
+
     window = SPORT_CONFIG[league]["performance_window"]
     config = get_record_config(league)
 
@@ -631,10 +759,11 @@ def get_performance(
     for row in games.itertuples(index=False):
 
         game_outcomes[row.game_id] = get_game_outcomes(
-            row.home_score,
-            row.away_score,
-            row.game_phase,
-            config,
+            home_score=row.home_score,
+            away_score=row.away_score,
+            game_phase=row.game_phase,
+            config=config,
+            phase_detail=row.phase_detail,
         )
 
     performance["outcome"] = [
