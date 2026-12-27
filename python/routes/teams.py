@@ -35,7 +35,6 @@ from services.slugify import (
 from services.teams import (
     acquire_team_refresh_slot,
     build_team_result,
-    get_teams,
     get_standings,
     TEAM_REFRESH_SEMAPHORE,
 )
@@ -260,6 +259,42 @@ async def team(league: str, team_slug: str, request: Request):
                 if is_team_refresh_cancelled(team_refresh_generation):
                     raise InterruptedError("Team refresh cancelled")
 
+                # ---------------------------------
+                # GET CACHED TEAM STANDINGS
+                # ---------------------------------
+
+                teams_cache_key = make_cache_key(
+                    "teams",
+                    version,
+                    {"league": league},
+                )
+
+                standings_teams = await run_in_threadpool(
+                    get_cached,
+                    teams_cache_key,
+                )
+
+                # Fallback if the teams cache has not been populated yet.
+                if standings_teams is None:
+                    standings_teams = await run_in_threadpool(
+                        lambda: get_standings(
+                            league,
+                            raw_path=raw_path,
+                            processed_path=processed_path,
+                        )["teams"]
+                    )
+
+                    await run_in_threadpool(
+                        cache_result,
+                        request,
+                        teams_cache_key,
+                        standings_teams,
+                    )
+
+                # ---------------------------------
+                # BUILD TEAM RESULT
+                # ---------------------------------
+
                 result = await run_in_threadpool(
                     build_team_result,
                     league,
@@ -269,6 +304,7 @@ async def team(league: str, team_slug: str, request: Request):
                     raw_path,
                     processed_path,
                     games,
+                    standings_teams,
                 )
 
                 if is_team_refresh_cancelled(team_refresh_generation):

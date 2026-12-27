@@ -1150,6 +1150,7 @@ def build_team_result(
     raw_path,
     processed_path,
     games,
+    standings_teams=None,
 ):
     start_time = time.perf_counter()
 
@@ -1256,16 +1257,17 @@ def build_team_result(
     # GET CURRENT TEAM STANDING
     # ---------------------------------
 
-    standings = get_standings(
-        league,
-        raw_path=raw_path,
-        processed_path=processed_path,
-    )
+    if standings_teams is None:
+        standings_teams = get_standings(
+            league,
+            raw_path=raw_path,
+            processed_path=processed_path,
+        )["teams"]
 
     team_standing = next(
         (
             team["rank"]
-            for team in standings["teams"]
+            for team in standings_teams
             if (
                 str(team["id"]) == str(team_id)
                 if team_id
