@@ -106,7 +106,20 @@ export default function PreviewPage({ params }: Props) {
                 if (!response.ok) {
                     throw new Error(`Games API failed: ${response.status}`);
                 }
+                
                 const gameData: Game = await response.json();
+
+                console.log("[INITIAL GAME RESPONSE]", gameData);
+
+                console.table({
+                    date: gameData.date,
+                    home_name: gameData.home_name,
+                    away_name: gameData.away_name,
+                    home_full_name: gameData.home_full_name,
+                    away_full_name: gameData.away_full_name,
+                    home_id: gameData.home_id,
+                    away_id: gameData.away_id,
+                });
 
                 if (controller.signal.aborted) return;
 
@@ -162,7 +175,6 @@ export default function PreviewPage({ params }: Props) {
                 const params = new URLSearchParams({
                     league,
                     date: currentGame.date,
-                    force_refresh: "true",
                     ...(versionRef.current
                         ? { version: versionRef.current }
                         : {}),

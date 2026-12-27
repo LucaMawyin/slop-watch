@@ -664,16 +664,6 @@ async def game(
         run_in_threadpool(get_cached, revision_key),
     )
 
-    print(
-        f"[GAME CACHE DEBUG] {league} / {game_id}\n"
-        f"  actual_slop: {cached.get('actual_slop') if cached else None}\n"
-        f"  cached_revision: {cached_revision}\n"
-        f"  processed_revision: {processed_revision}\n"
-        f"  revision_matches: {cached_revision == processed_revision}\n"
-        f"  force_refresh: {force_refresh}",
-        flush=True,
-    )
-
     if (
         cached is not None
         and (

@@ -73,7 +73,44 @@ from services.slugify import (
 
 LIVE_SCORE_CACHE_SECONDS = 30
 GAMES_REFRESH_TASKS = set()
+GAME_REFRESH_TASKS = set()
 LIVE_SCORE_SEMAPHORE = asyncio.Semaphore(4)
+
+
+async def get_game_live_score(game_id, league, date):
+    try:
+        async with LIVE_SCORE_SEMAPHORE:
+            return await run_in_threadpool(
+                get_live_score,
+                league,
+                game_id,
+                date,
+            ) or {}
+
+    except Exception as exc:
+        print(
+            f"[GAME LIVE SCORE] Failed for "
+            f"{league} / {game_id}: {exc}",
+            flush=True,
+        )
+        return {}
+
+
+def apply_game_live_score(game_data, live_score):
+    for field in (
+        "home_score",
+        "away_score",
+        "status",
+        "game_phase",
+        "phase_detail",
+        "phase_remaining",
+    ):
+        value = live_score.get(field)
+
+        if value is not None:
+            game_data[field] = value
+
+    return game_data
 
 
 
@@ -953,6 +990,120 @@ async def games(
     return cached_response(result)
 
 
+async def revalidate_game_response(
+    refresh_key,
+    game_id,
+    league,
+    date,
+    request,
+    version,
+    response_cache_key,
+    response_revision_key,
+):
+    try:
+        slot = request.state.dataset_slot
+
+        # Capture the dataset revision before refreshing.
+        processed_revision = await run_in_threadpool(
+            get_processed_revision,
+            league,
+            slot,
+        )
+
+        # ---------------------------------
+        # REFRESH GAME PREDICTION
+        # ---------------------------------
+
+        game_data = await process_game(
+            game_id=game_id,
+            league=league,
+            date=date,
+            request=request,
+            force_refresh=True,
+        )
+
+        if isinstance(game_data, JSONResponse):
+            return
+
+        # ---------------------------------
+        # REFRESH TEAM COMPARISON
+        # ---------------------------------
+
+        team_data = await build_game_teams(
+            league=league,
+            game_data=game_data,
+            request=request,
+        )
+
+        result = {
+            **game_data,
+            **team_data,
+        }
+
+        # ---------------------------------
+        # APPLY LATEST LIVE SCORE
+        # ---------------------------------
+
+        live_score = await get_game_live_score(
+            game_id,
+            league,
+            date,
+        )
+
+        result = apply_game_live_score(
+            result,
+            live_score,
+        )
+
+        # ---------------------------------
+        # UPDATE COMPLETE RESPONSE CACHE
+        # ---------------------------------
+
+        cache_result(
+            request,
+            response_cache_key,
+            result,
+        )
+
+        # Only mark response fresh if the dataset
+        # remained unchanged throughout refresh
+        latest_revision = await run_in_threadpool(
+            get_processed_revision,
+            league,
+            slot,
+        )
+
+        if latest_revision == processed_revision:
+
+            await run_in_threadpool(
+                set_cached,
+                response_revision_key,
+                processed_revision,
+            )
+
+        else:
+            print(
+                f"[GAME RESPONSE CACHE] Dataset changed "
+                f"during refresh: {league} / {game_id}",
+                flush=True,
+            )
+
+        print(
+            f"[GAME RESPONSE CACHE] Revalidated: "
+            f"{league} / {game_id}",
+            flush=True,
+        )
+
+    except Exception as exc:
+        print(
+            f"[GAME RESPONSE CACHE] Revalidation failed "
+            f"for {league} / {game_id}: {exc}",
+            flush=True,
+        )
+
+    finally:
+        GAME_REFRESH_TASKS.discard(refresh_key)
+
 
 async def game(
     game_id: str,
@@ -974,6 +1125,12 @@ async def game(
             content={"error": "Date is required"},
         )
 
+    if league not in SPORT_CONFIG:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Unknown league: {league}"},
+        )
+
     force_refresh = (
         request.query_params.get(
             "force_refresh",
@@ -981,9 +1138,146 @@ async def game(
         ).lower() == "true"
     )
 
+    version = request.state.cache_version
+    slot = request.state.dataset_slot
+
     # ---------------------------------
-    # GAME-EXCLUSIVE DATA
+    # BUILD COMPLETE RESPONSE CACHE KEYS
     # ---------------------------------
+
+    try:
+        parsed_date = pd.Timestamp(date)
+
+        if parsed_date.tzinfo is not None:
+            parsed_date = parsed_date.tz_convert(
+                ZoneInfo("America/Toronto")
+            )
+
+        date_key = parsed_date.strftime("%Y-%m-%d")
+
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Invalid date"},
+        )
+
+    cache_params = {
+        "game_id": str(game_id),
+        "league": league,
+        "date": date_key,
+    }
+
+    response_cache_key = make_cache_key(
+        "game-response",
+        version,
+        cache_params,
+    )
+
+    response_revision_key = make_cache_key(
+        "game-response-revision",
+        version,
+        cache_params,
+    )
+
+    # ---------------------------------
+    # CHECK COMPLETE RESPONSE CACHE
+    # ---------------------------------
+
+    processed_revision = await run_in_threadpool(
+        get_processed_revision,
+        league,
+        slot,
+    )
+
+    cached_response_data, cached_revision = await asyncio.gather(
+        run_in_threadpool(
+            get_cached,
+            response_cache_key,
+        ),
+        run_in_threadpool(
+            get_cached,
+            response_revision_key,
+        ),
+    )
+
+    if cached_response_data is not None:
+
+        is_stale = (
+            cached_revision != processed_revision
+        )
+
+        # ---------------------------------
+        # SCHEDULE BACKGROUND REVALIDATION
+        # ---------------------------------
+
+        if is_stale or force_refresh:
+
+            refresh_key = (
+                slot,
+                version,
+                league,
+                str(game_id),
+                date_key,
+                processed_revision,
+            )
+
+            if refresh_key not in GAME_REFRESH_TASKS:
+
+                GAME_REFRESH_TASKS.add(refresh_key)
+
+                background_tasks.add_task(
+                    revalidate_game_response,
+                    refresh_key,
+                    game_id,
+                    league,
+                    date,
+                    request,
+                    version,
+                    response_cache_key,
+                    response_revision_key,
+                )
+
+                print(
+                    f"[GAME RESPONSE CACHE] "
+                    f"Background refresh scheduled: "
+                    f"{league} / {game_id} "
+                    f"(stale={is_stale})",
+                    flush=True,
+                )
+
+        print(
+            f"[GAME RESPONSE CACHE] "
+            f"{'STALE HIT' if is_stale else 'HIT'}: "
+            f"{league} / {game_id}",
+            flush=True,
+        )
+
+        # ---------------------------------
+        # APPLY LATEST LIVE SCORE
+        # ---------------------------------
+
+        live_score = await get_game_live_score(
+            game_id,
+            league,
+            date,
+        )
+
+        result = apply_game_live_score(
+            dict(cached_response_data),
+            live_score,
+        )
+
+        return cached_response(result)
+
+    # ---------------------------------
+    # CACHE MISS: BUILD COMPLETE RESPONSE
+    # ---------------------------------
+
+    print(
+        f"[GAME RESPONSE CACHE] MISS: "
+        f"{league} / {game_id}",
+        flush=True,
+    )
 
     game_data = await process_game(
         game_id=game_id,
@@ -997,7 +1291,7 @@ async def game(
         return game_data
 
     # ---------------------------------
-    # HOME AND AWAY TEAM DATA
+    # BUILD TEAM COMPARISON
     # ---------------------------------
 
     try:
@@ -1028,15 +1322,57 @@ async def game(
             },
         )
 
+    result = {
+        **game_data,
+        **team_data,
+    }
+
     # ---------------------------------
-    # FINAL RESPONSE
+    # APPLY LATEST LIVE SCORE
     # ---------------------------------
 
-    return {
-        "game": game_data,
-        "home_team": team_data["home_team"],
-        "away_team": team_data["away_team"],
-    }
+    live_score = await get_game_live_score(
+        game_id,
+        league,
+        date,
+    )
+
+    result = apply_game_live_score(
+        result,
+        live_score,
+    )
+
+    # ---------------------------------
+    # CACHE COMPLETE RESPONSE
+    # ---------------------------------
+
+    cache_result(
+        request,
+        response_cache_key,
+        result,
+    )
+
+    latest_revision = await run_in_threadpool(
+        get_processed_revision,
+        league,
+        slot,
+    )
+
+    if latest_revision == processed_revision:
+
+        await run_in_threadpool(
+            set_cached,
+            response_revision_key,
+            processed_revision,
+        )
+
+    print(
+        f"[GAME RESPONSE CACHE] Built complete response: "
+        f"{league} / {game_id}",
+        flush=True,
+    )
+
+    return result
 
 
 
