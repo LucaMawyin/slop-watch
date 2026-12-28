@@ -1453,7 +1453,6 @@ def get_games(
 
         result = fetched_games.combine_first(processed_games)
 
-
         season_feature_columns = [
             "season_games_played",
             "season_points",
@@ -1467,6 +1466,22 @@ def get_games(
                 for outcome in outcomes
             ],
         ]
+
+        season_columns = {
+            f"{team}_{column}"
+            for team in ("home", "away")
+            for column in season_feature_columns
+        }
+
+        # Keep freshly calculated season statistics
+        # including intentional null values
+        for column in season_columns:
+
+            if column in fetched_games.columns:
+                result.loc[
+                    fetched_games.index,
+                    column,
+                ] = fetched_games[column]
 
         pregame_columns = [
             "home_win_pct",
@@ -1484,11 +1499,6 @@ def get_games(
             "away_point_diff_badness",
             "away_badness",
             "team_badness",
-            *[
-                f"{team}_{column}"
-                for team in ("home", "away")
-                for column in season_feature_columns
-            ],
         ]
 
         for column in pregame_columns:
@@ -1496,19 +1506,9 @@ def get_games(
             if column not in processed_games.columns:
                 continue
 
-            if column in {
-                f"{team}_{season_column}"
-                for team in ("home", "away")
-                for season_column in season_feature_columns
-            }:
-                # Keep the freshly calculated season statistics,
-                # including intentional null values.
-                pass
-            else:
-                result[column] = processed_games[column].combine_first(
-                    result[column]
-                )
-
+            result[column] = processed_games[column].combine_first(
+                result[column]
+            )
 
         result = result.reset_index()
 

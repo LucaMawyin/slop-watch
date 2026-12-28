@@ -40,6 +40,7 @@ from services.data_cache import (
 
 from services.teams import (
     build_team_result,
+    calculate_team_record,
 )
 
 from services.games import (
@@ -397,6 +398,96 @@ async def process_game(
     return result
 
 
+def get_game_team_record(
+    league,
+    processed_path,
+    game_date,
+    season,
+    team_id,
+):
+    processed = get_processed_data(processed_path).copy()
+
+    processed["date"] = pd.to_datetime(
+        processed["date"],
+        utc=True,
+        errors="coerce",
+    )
+
+    processed["season"] = pd.to_numeric(
+        processed["season"],
+        errors="coerce",
+    )
+
+    for column in ("home_id", "away_id"):
+        processed[column] = (
+            processed[column]
+            .astype("string")
+            .str.strip()
+        )
+
+    processed["home_score"] = pd.to_numeric(
+        processed["home_score"],
+        errors="coerce",
+    )
+
+    processed["away_score"] = pd.to_numeric(
+        processed["away_score"],
+        errors="coerce",
+    )
+
+    kickoff = pd.Timestamp(game_date)
+
+    if kickoff.tzinfo is None:
+        kickoff = kickoff.tz_localize("UTC")
+    else:
+        kickoff = kickoff.tz_convert("UTC")
+
+    prior_completed = processed[
+        (processed["date"] < kickoff)
+        & processed["actual_slop"].notna()
+        & processed["home_score"].notna()
+        & processed["away_score"].notna()
+    ]
+
+    season_games = processed[
+        (processed["season"] == float(season))
+        & (processed["date"] < kickoff)
+        & processed["actual_slop"].notna()
+        & processed["home_score"].notna()
+        & processed["away_score"].notna()
+    ].copy()
+
+    season_games = season_games.drop_duplicates(
+        subset=["game_id"],
+        keep="last",
+    )
+
+    if "season_type" in season_games.columns:
+        season_games = season_games[
+            pd.to_numeric(
+                season_games["season_type"],
+                errors="coerce",
+            ) == 2
+        ].copy()
+
+    elif "is_postseason" in season_games.columns:
+        season_games = season_games[
+            pd.to_numeric(
+                season_games["is_postseason"],
+                errors="coerce",
+            ) == 0
+        ].copy()
+
+    return calculate_team_record(
+        season_games,
+        str(team_id),
+        "",
+        league,
+    )
+
+
+
+
 async def build_game_teams(
     league,
     game_data,
@@ -506,10 +597,40 @@ async def build_game_teams(
         team_games,
     )
 
-    return {
+    # ---------------------------------
+    # CALCULATE FIXTURE-DATE RECORDS
+    # ---------------------------------
+
+    home_record = await run_in_threadpool(
+        get_game_team_record,
+        league,
+        processed_path,
+        game_data["date"],
+        game_data["season"],
+        home_id,
+    )
+
+    away_record = await run_in_threadpool(
+        get_game_team_record,
+        league,
+        processed_path,
+        game_data["date"],
+        game_data["season"],
+        away_id,
+    )
+
+    result = {
         "home_team": home_team,
         "away_team": away_team,
+        "home_recent_games": home_team.get("recent_games", []),
+        "away_recent_games": away_team.get("recent_games", []),
     }
+
+    for outcome in get_record_config(league)["outcomes"]:
+        result[f"home_season_{outcome}"] = home_record["record"][outcome]
+        result[f"away_season_{outcome}"] = away_record["record"][outcome]
+
+    return result
 
 
 async def revalidate_games_cache(
@@ -1200,10 +1321,23 @@ async def game(
         ),
     )
 
-    if cached_response_data is not None:
+    if cached_response_data is not None and not force_refresh:
 
         is_stale = (
             cached_revision != processed_revision
+        )
+
+        print(
+            f"\n[GAME RESPONSE CACHE DEBUG]"
+            f"\nGame: {league} / {game_id}"
+            f"\nCached revision: {cached_revision}"
+            f"\nProcessed revision: {processed_revision}"
+            f"\nIs stale: {is_stale}"
+            f"\nCached home record: "
+            f"{[cached_response_data.get(f'home_season_{x}') for x in get_record_config(league)['outcomes']]}"
+            f"\nCached away record: "
+            f"{[cached_response_data.get(f'away_season_{x}') for x in get_record_config(league)['outcomes']]}",
+            flush=True,
         )
 
         # ---------------------------------

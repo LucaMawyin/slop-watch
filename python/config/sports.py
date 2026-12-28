@@ -1168,3 +1168,13 @@ PREDICTION_FEATURES = [
     ]
 ]
 
+
+def normalize_season(date, season_start_month):
+    year = date.year
+
+    if date.month < season_start_month:
+        year -= 1
+
+    return year + 1
+
+
