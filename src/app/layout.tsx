@@ -8,6 +8,7 @@ const description = "Find the sloppiest upcoming sports games. Slop Watch ranks 
 const siteUrl = "https://slopwatchsports.com"
 
 export const metadata : Metadata = {
+    metadataBase: new URL(siteUrl),
     title : "Slop Watch Sports",
     applicationName: "Slop Watch Sports",
     category: "sports",
