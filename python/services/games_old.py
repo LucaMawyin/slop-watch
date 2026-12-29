@@ -469,75 +469,21 @@ def normalize_game_season(df, league):
     df = df.copy()
 
     if "season" not in df.columns:
-        df["season"] = pd.NA
+        raise ValueError(
+            f"{league.upper()} processed data is missing season assignments"
+        )
 
     df["season"] = pd.to_numeric(
         df["season"],
         errors="coerce",
     ).astype("Int64")
 
-    if league == "pwhl":
-
-        if "season_id" not in df.columns:
-            raise ValueError(
-                "PWHL data is missing season_id; cannot derive season"
-            )
-
-        season_id = pd.to_numeric(
-            df["season_id"],
-            errors="coerce",
-        )
-
-        start_season = SPORT_CONFIG[league].get(
-            "schedule_start_season"
-        )
-
-        if start_season is None:
-            raise ValueError(
-                "PWHL schedule_start_season is not configured"
-            )
-
-        # Season IDs repeat in groups of three:
-        # 1 = preseason, 2 = regular season, 3 = postseason.
-        # 4 = next season preseason, etc.
-        derived_season = (
-            (season_id - 1) // 3 + int(start_season)
-        )
-
-        missing_season = df["season"].isna()
-
-        df.loc[missing_season, "season"] = (
-            derived_season.loc[missing_season]
-            .astype("Int64")
-        )
-
-        # Derive season type from the season ID.
-        # 1 = preseason, 2 = regular season, 3 = postseason
-        derived_season_type = (
-            (season_id - 1) % 3 + 1
-        )
-
-        if "season_type" not in df.columns:
-            df["season_type"] = pd.NA
-
-        df["season_type"] = pd.to_numeric(
-            df["season_type"],
-            errors="coerce",
-        ).astype("Int64")
-
-        missing_season_type = df["season_type"].isna()
-
-        df.loc[missing_season_type, "season_type"] = (
-            derived_season_type.loc[missing_season_type]
-            .astype("Int64")
-        )
-
     if df["season"].isna().any():
         missing_count = int(df["season"].isna().sum())
 
         raise ValueError(
-            f"{league.upper()} has {missing_count} games "
-            "with missing season values after normalization"
+            f"{league.upper()} processed data contains "
+            f"{missing_count} games without season assignments"
         )
 
     return df

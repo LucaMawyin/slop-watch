@@ -3,6 +3,7 @@ import os
 import uuid
 import warnings
 import pandas as pd
+import numpy as np
 
 from services.slop import get_slop
 from config.sports import (
@@ -13,6 +14,76 @@ from config.sports import (
 from pandas.errors import DtypeWarning
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
+
+
+def assign_seasons(games):
+
+    games = games.copy()
+
+    games["date"] = pd.to_datetime(
+        games["date"],
+        utc=True,
+        errors="coerce",
+    )
+
+    if games["date"].isna().any():
+        raise ValueError(
+            "Cannot assign seasons: invalid game dates found"
+        )
+
+    games = games.sort_values(
+        "date",
+        kind="stable",
+    ).copy()
+
+    # ---------------------------------
+    # IDENTIFY SEASON GROUPS
+    # ---------------------------------
+
+    season_break = (
+        games["date"].diff() > pd.Timedelta(days=30)
+    )
+
+    games["season_group"] = season_break.cumsum()
+
+    # ---------------------------------
+    # ASSIGN SEASON YEARS
+    # ---------------------------------
+
+    group_years = (
+        games.groupby("season_group")["date"]
+        .max()
+        .dt.year
+    )
+
+    season_by_group = {}
+
+    previous_season = None
+
+    for group, calendar_year in group_years.items():
+
+        if previous_season is None:
+            season = calendar_year
+
+        else:
+            season = max(
+                calendar_year,
+                previous_season + 1,
+            )
+
+        season_by_group[group] = season
+        previous_season = season
+
+    games["season"] = (
+        games["season_group"]
+        .map(season_by_group)
+        .astype(int)
+    )
+
+    games = games.drop(columns="season_group")
+
+    return games.reset_index(drop=True)
+
 
 
 def calculate_pre_game_standings(games, league):
@@ -281,9 +352,79 @@ def process_league(league, raw_path=None, output_path=None):
     output_path = Path(output_path or config["processed_output"])
 
     if raw_path.resolve() == output_path.resolve():
-        raise ValueError("Raw and processed dataset paths cannot be the same")
+        raise ValueError(
+            "Raw and processed dataset paths cannot be the same"
+        )
 
-    # Read and process the specified raw dataset
+    # ---------------------------------
+    # READ RAW DATA
+    # ---------------------------------
+
+    raw_games = pd.read_csv(raw_path)
+
+    if raw_games.empty:
+        raise RuntimeError(
+            f"{league.upper()}: raw dataset is empty"
+        )
+
+    # ---------------------------------
+    # ASSIGN SEASONS
+    # ---------------------------------
+
+    raw_games = assign_seasons(raw_games)
+
+    # ---------------------------------
+    # ASSIGN SEASON TYPE
+    # ---------------------------------
+
+    if league == "pwhl":
+
+        if "season_id" not in raw_games.columns:
+            raise ValueError(
+                "PWHL data is missing season_id"
+            )
+
+        season_id = pd.to_numeric(
+            raw_games["season_id"],
+            errors="coerce",
+        )
+
+        if season_id.isna().any():
+            raise ValueError(
+                "PWHL data contains invalid season_id values"
+            )
+
+        raw_games["season_type"] = (
+            season_id % 3
+        ).map({
+            1: 1,
+            2: 2,
+            0: 3,
+        }).astype("Int64")
+
+    else:
+
+        if "season_type" not in raw_games.columns:
+            raw_games["season_type"] = 2
+
+        raw_games["season_type"] = pd.to_numeric(
+            raw_games["season_type"],
+            errors="coerce",
+        ).fillna(2).astype("Int64")
+
+    # ---------------------------------
+    # SAVE ASSIGNED CANDIDATE RAW DATA
+    # ---------------------------------
+
+    raw_games.to_csv(
+        raw_path,
+        index=False,
+    )
+
+    # ---------------------------------
+    # PROCESS GAMES
+    # ---------------------------------
+
     games = get_slop(
         league=league,
         raw_path=raw_path,
@@ -306,6 +447,7 @@ def process_league(league, raw_path=None, output_path=None):
 
     required_columns = [
         "game_id",
+        "season",
         "season_type",
         "status",
         "game_phase",
@@ -324,6 +466,20 @@ def process_league(league, raw_path=None, output_path=None):
         )
 
     # ---------------------------------
+    # VALIDATE SEASONS
+    # ---------------------------------
+
+    games["season"] = pd.to_numeric(
+        games["season"],
+        errors="coerce",
+    ).astype("Int64")
+
+    if games["season"].isna().any():
+        raise ValueError(
+            f"{league.upper()}: processed games contain missing seasons"
+        )
+
+    # ---------------------------------
     # VALIDATE GAME PHASE
     # ---------------------------------
 
@@ -337,10 +493,13 @@ def process_league(league, raw_path=None, output_path=None):
         .replace("", None)
     )
 
-    # Remove duplicate games
+    # ---------------------------------
+    # NORMALIZE GAME IDs
+    # ---------------------------------
+
     games["game_id"] = (
         games["game_id"]
-        .astype(str)
+        .astype("string")
         .str.strip()
     )
 
@@ -349,9 +508,13 @@ def process_league(league, raw_path=None, output_path=None):
             f"{league.upper()}: processed data contains invalid game IDs"
         )
 
+    # ---------------------------------
+    # REMOVE DUPLICATE GAMES
+    # ---------------------------------
+
     games = games.drop_duplicates(
         subset="game_id",
-        keep="last"
+        keep="last",
     ).reset_index(drop=True)
 
     # ---------------------------------
@@ -363,31 +526,34 @@ def process_league(league, raw_path=None, output_path=None):
         league=league,
     )
 
-    if games.empty:
-        raise RuntimeError(
-            f"{league.upper()}: no games remain after deduplication"
-        )
-
     # ---------------------------------
     # ATOMICALLY REPLACE PROCESSED DATA
     # ---------------------------------
-    
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    output_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
     temp_path = output_path.with_name(
         f"{output_path.stem}_{uuid.uuid4().hex}.tmp"
     )
 
     try:
-        games.to_csv(temp_path, index=False)
+        games.to_csv(
+            temp_path,
+            index=False,
+        )
 
-        # Verify temporary output before replacing existing dataset
         if not temp_path.exists() or temp_path.stat().st_size == 0:
             raise RuntimeError(
                 f"{league.upper()}: temporary processed CSV is empty"
             )
 
-        os.replace(temp_path, output_path)
+        os.replace(
+            temp_path,
+            output_path,
+        )
 
     finally:
         if temp_path.exists():

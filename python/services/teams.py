@@ -247,11 +247,6 @@ def get_teams(league, raw_path=None, processed_path=None):
     # NORMALIZE SEASON DATA
     # ---------------------------------
 
-    df["season"] = pd.to_numeric(
-        df["season"],
-        errors="coerce",
-    ).astype("Int64")
-
     processed_df["season"] = pd.to_numeric(
         processed_df["season"],
         errors="coerce",
@@ -273,11 +268,22 @@ def get_teams(league, raw_path=None, processed_path=None):
     )
 
     # ---------------------------------
-    # FILL MISSING RAW SEASONS
-    # FROM PROCESSED DATA
+    # GET CURRENT SEASON FROM PROCESSED DATA
     # ---------------------------------
 
-    # First match individual games by game_id.
+    valid_seasons = processed_df["season"].dropna()
+
+    if valid_seasons.empty:
+        raise ValueError(
+            f"{league.upper()} processed dataset has no valid seasons"
+        )
+
+    current_season = int(valid_seasons.max())
+
+    # ---------------------------------
+    # ASSIGN RAW GAMES TO PROCESSED SEASONS
+    # ---------------------------------
+
     processed_seasons = (
         processed_df[
             ["game_id", "season"]
@@ -290,93 +296,30 @@ def get_teams(league, raw_path=None, processed_path=None):
         .set_index("game_id")["season"]
     )
 
-    missing_seasons = df["season"].isna()
-
-    game_id_seasons = pd.to_numeric(
-        df.loc[missing_seasons, "game_id"].map(processed_seasons),
+    # Existing games use their exact processed season.
+    matched_seasons = pd.to_numeric(
+        df["game_id"].map(processed_seasons),
         errors="coerce",
-    ).astype("Int64")
-
-    df.loc[missing_seasons, "season"] = game_id_seasons
-
-    # Some raw schedules contain games that are not yet represented in processed data
-    # For those, use season_id to identify their season when that column is available.
-    if (
-        "season_id" in df.columns
-        and "season_id" in processed_df.columns
-    ):
-
-        df["season_id"] = (
-            df["season_id"]
-            .astype("string")
-            .str.strip()
-        )
-
-        processed_df["season_id"] = (
-            processed_df["season_id"]
-            .astype("string")
-            .str.strip()
-        )
-
-        season_id_mapping = (
-            processed_df[
-                ["season_id", "season"]
-            ]
-            .dropna(subset=["season_id", "season"])
-            .drop_duplicates(
-                subset=["season_id"],
-                keep="last",
-            )
-            .set_index("season_id")["season"]
-        )
-
-        missing_seasons = df["season"].isna()
-
-        season_id_seasons = pd.to_numeric(
-            df.loc[missing_seasons, "season_id"].map(season_id_mapping),
-            errors="coerce",
-        ).astype("Int64")
-
-        df.loc[missing_seasons, "season"] = season_id_seasons
-
-    # ---------------------------------
-    # GET CURRENT AND PREVIOUS SEASONS
-    # ---------------------------------
-
-    valid_seasons = sorted(
-        pd.to_numeric(
-            processed_df["season"],
-            errors="coerce",
-        ).dropna().astype(int).unique(),
-        reverse=True,
     )
 
-    # Fall back to raw season values if processed seasons are unavailable.
-    if not valid_seasons:
-        valid_seasons = sorted(
-            pd.to_numeric(
-                df["season"],
-                errors="coerce",
-            ).dropna().astype(int).unique(),
-            reverse=True,
-        )
-
-    if not valid_seasons:
-        raise ValueError(
-            f"{league.upper()} has no valid season values "
-            "in either the processed or raw dataset"
-        )
-
-    allowed_seasons = valid_seasons[:2]
+    # New games use the latest season in the processed CSV.
+    df["season"] = (
+        matched_seasons
+        .fillna(current_season)
+        .astype("Int64")
+    )
 
     season_df = df[
-        df["season"].isin(allowed_seasons)
+        pd.to_numeric(
+            df["season"],
+            errors="coerce",
+        ) == current_season
     ].copy()
 
     if season_df.empty:
         raise ValueError(
-            f"{league.upper()} has no raw schedule games "
-            f"matching processed seasons {allowed_seasons}"
+            f"{league.upper()} raw dataset has no games "
+            f"matching processed season {current_season}"
         )
 
     # ---------------------------------
@@ -608,34 +551,6 @@ def get_teams(league, raw_path=None, processed_path=None):
         keep="last",
     )
 
-    # ---------------------------------
-    # DETERMINE THE COMMON CURRENT SEASON
-    # ---------------------------------
-
-    # Only use completed regular-season games.
-    if "season_type" in completed_games.columns:
-        completed_regular_games = completed_games[
-            pd.to_numeric(
-                completed_games["season_type"],
-                errors="coerce",
-            ) == 2
-        ].copy()
-
-    elif "is_postseason" in completed_games.columns:
-        completed_regular_games = completed_games[
-            pd.to_numeric(
-                completed_games["is_postseason"],
-                errors="coerce",
-            ) == 0
-        ].copy()
-
-    else:
-        completed_regular_games = completed_games.copy()
-
-    if completed_regular_games.empty:
-        return []
-
-    current_season = completed_regular_games["season"].max()
 
     # ---------------------------------
     # KEEP ONLY TEAMS IN THE CURRENT SEASON
@@ -778,7 +693,7 @@ def get_teams(league, raw_path=None, processed_path=None):
 
     print(
         f"[GET_TEAMS] {league.upper()} returned "
-        f"{len(result)} teams for seasons {allowed_seasons}",
+        f"{len(result)} teams for season {current_season}",
         flush=True,
     )
 
@@ -1163,16 +1078,43 @@ def build_team_result(
 
     processed = processed.copy()
 
-    processed["game_id"] = processed["game_id"].astype(str).str.replace(
-        r"\.0$",
-        "",
-        regex=True
-    )
+    for column in (
+        "game_id",
+        "home_id",
+        "away_id",
+        "home_last_game_id",
+        "away_last_game_id",
+    ):
+        if column in processed.columns:
+            processed[column] = (
+                processed[column]
+                .astype("string")
+                .str.replace(r"\.0$", "", regex=True)
+                .str.strip()
+            )
 
     processed = processed.drop_duplicates(
         subset=["game_id"],
         keep="last",
     ).copy()
+
+    # ---------------------------------
+    # GET CURRENT SEASON FROM PROCESSED DATA
+    # ---------------------------------
+
+    processed["season"] = pd.to_numeric(
+        processed["season"],
+        errors="coerce",
+    )
+
+    valid_seasons = processed["season"].dropna()
+
+    if valid_seasons.empty:
+        raise ValueError(
+            f"{league.upper()} processed dataset has no valid seasons"
+        )
+
+    current_season = int(valid_seasons.max())
 
     processed["home_last_game_id"] = (
         processed["home_last_game_id"]
@@ -1279,68 +1221,90 @@ def build_team_result(
 
     if team_games.empty:
         print(f"No completed games found for team ID {team_id}")
+
     else:
-        latest_game = (
-            team_games
-            .sort_values("date", ascending=False)
-            .iloc[0]
-        )
-
-        season = latest_game["season"]
-
-        # Determine whether team was home or away
-        if team_id:
-            is_home = (
-                str(latest_game["home_id"]) == str(team_id)
-            )
-        else:
-            is_home = (
-                latest_game["home_full_name"] == team_full_name
-            )
-
-        # Get team's badness
-        if is_home:
-            team_badness = latest_game["home_badness"]
-            team_score = latest_game["home_score"]
-            opponent_score = latest_game["away_score"]
-            team_full_name = latest_game["home_full_name"]
-        else:
-            team_badness = latest_game["away_badness"]
-            team_score = latest_game["away_score"]
-            opponent_score = latest_game["home_score"]
-            team_full_name = latest_game["away_full_name"]
-
-        # ---------------------------------
-        # CALCULATE CURRENT SEASON RECORD
-        # ---------------------------------
-
-        # Only count completed regular-season games
-        season_games = team_games[
-            team_games["season"] == season
+        current_season_games = team_games[
+            pd.to_numeric(
+                team_games["season"],
+                errors="coerce",
+            ) == current_season
         ].copy()
 
-        if "season_type" in season_games.columns:
-            season_games = season_games[
+        if "season_type" in current_season_games.columns:
+            current_season_games = current_season_games[
                 pd.to_numeric(
-                    season_games["season_type"],
+                    current_season_games["season_type"],
                     errors="coerce",
                 ) == 2
             ].copy()
 
-        elif "is_postseason" in season_games.columns:
-            season_games = season_games[
+        elif "is_postseason" in current_season_games.columns:
+            current_season_games = current_season_games[
                 pd.to_numeric(
-                    season_games["is_postseason"],
+                    current_season_games["is_postseason"],
                     errors="coerce",
                 ) == 0
             ].copy()
 
-        record_stats = calculate_team_record(
-            season_games,
-            team_id,
-            team_full_name,
-            league,
-        )
+        if not current_season_games.empty:
+            latest_game = (
+                current_season_games
+                .sort_values("date", ascending=False)
+                .iloc[0]
+            )
+
+            if team_id:
+                is_home = (
+                    str(latest_game["home_id"]) == str(team_id)
+                )
+            else:
+                is_home = (
+                    latest_game["home_full_name"] == team_full_name
+                )
+
+            if is_home:
+                team_badness = latest_game["home_badness"]
+                team_full_name = latest_game["home_full_name"]
+            else:
+                team_badness = latest_game["away_badness"]
+                team_full_name = latest_game["away_full_name"]
+
+
+    # ---------------------------------
+    # CALCULATE CURRENT SEASON RECORD
+    # ---------------------------------
+
+    season = current_season
+
+    season_games = team_games[
+        pd.to_numeric(
+            team_games["season"],
+            errors="coerce",
+        ) == current_season
+    ].copy()
+
+    if "season_type" in season_games.columns:
+        season_games = season_games[
+            pd.to_numeric(
+                season_games["season_type"],
+                errors="coerce",
+            ) == 2
+        ].copy()
+
+    elif "is_postseason" in season_games.columns:
+        season_games = season_games[
+            pd.to_numeric(
+                season_games["is_postseason"],
+                errors="coerce",
+            ) == 0
+        ].copy()
+
+    record_stats = calculate_team_record(
+        season_games,
+        team_id,
+        team_full_name,
+        league,
+    )
 
     # ---------------------------------
     # RECENT & UPCOMING GAMES

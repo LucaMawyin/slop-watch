@@ -656,52 +656,6 @@ def update_data(
     df = df.sort_values("date").reset_index(drop=True)
 
 
-    # ---------------------------------
-    # ASSIGN SEASON
-    # ---------------------------------
-
-    # Standardize provider season fields.
-    if "season" not in df.columns and "season_year" in df.columns:
-        df["season"] = df["season_year"]
-
-    # Use provider season wherever available.
-    if "season" in df.columns:
-        provider_season = pd.to_numeric(df["season"], errors="coerce")
-    else:
-        provider_season = pd.Series(
-            np.nan,
-            index=df.index,
-            dtype="float64",
-        )
-
-    # Detect season boundaries using gaps greater than 30 days
-    df = df.sort_values("date").copy()
-
-    season_break = (
-        df["date"].diff() > pd.Timedelta(days=30)
-    )
-
-    df["season_group"] = season_break.cumsum()
-
-    # Derive fallback season from the latest game date in each group
-    derived_seasons = (
-        df.groupby("season_group")["date"]
-        .max()
-        .dt.year
-    )
-
-    derived_season = df["season_group"].map(derived_seasons)
-
-    # Provider season takes priority; fallback is used only when missing
-    df["season"] = (
-        provider_season
-        .fillna(derived_season)
-        .astype(int)
-    )
-
-    df = df.drop(columns="season_group")
-
-
     cutoff_date = (
         pd.Timestamp.now(tz="UTC")
         - pd.DateOffset(years=DATA_RANGE_YEARS)

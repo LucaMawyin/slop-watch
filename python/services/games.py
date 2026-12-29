@@ -942,54 +942,54 @@ def get_games(
 
     if not fetched_games.empty:
 
-        if "season" not in fetched_games.columns:
-            fetched_games["season"] = np.nan
+        # Normalize game IDs
+        fetched_games["game_id"] = (
+            fetched_games["game_id"]
+            .astype(str)
+            .str.strip()
+        )
 
-        missing_season = fetched_games["season"].isna()
+        historical["game_id"] = (
+            historical["game_id"]
+            .astype(str)
+            .str.strip()
+        )
 
-        if missing_season.any():
+        # The processed CSV is the only source of season assignments
+        historical["season"] = pd.to_numeric(
+            historical["season"],
+            errors="coerce",
+        )
 
-            # Determine when each season begins in processed data
-            season_calendar = (
-                historical[["date", "season"]]
-                .dropna()
-                .groupby("season", as_index=False)["date"]
-                .min()
-                .rename(columns={"date": "season_start"})
-                .sort_values("season_start")
-            )
+        processed_seasons = (
+            historical
+            .dropna(subset=["season"])
+            .drop_duplicates("game_id", keep="last")
+            .set_index("game_id")["season"]
+        )
 
-            if not season_calendar.empty:
-
-                missing_games = fetched_games.loc[
-                    missing_season,
-                    ["date"],
-                ].copy()
-
-                missing_games["_row_id"] = missing_games.index
-
-                season_lookup = pd.merge_asof(
-                    missing_games.sort_values("date"),
-                    season_calendar,
-                    left_on="date",
-                    right_on="season_start",
-                    direction="backward",
-                )
-
-                season_lookup = season_lookup.set_index("_row_id")
-
-                fetched_games.loc[
-                    missing_season,
-                    "season",
-                ] = season_lookup["season"].reindex(
-                    fetched_games.index[missing_season]
-                ).to_numpy()
-
-        if fetched_games["season"].isna().any():
+        if processed_seasons.empty:
             raise ValueError(
-                f"{league.upper()} could not determine the season "
-                "for some fetched games."
+                f"{league.upper()} processed CSV contains no valid "
+                "season assignments."
             )
+
+        # Most recent season in the processed CSV
+        latest_season = int(processed_seasons.max())
+
+        # Match existing games to their processed season
+        matched_seasons = fetched_games["game_id"].map(
+            processed_seasons
+        )
+
+        # Existing games retain their processed season.
+        # New games receive the most recent processed season.
+        fetched_games["season"] = (
+            matched_seasons
+            .fillna(latest_season)
+            .astype(int)
+        )
+
 
     performance_columns = [
         "win_pct",
