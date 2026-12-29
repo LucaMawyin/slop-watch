@@ -72,6 +72,12 @@ export default function FeaturedGameCard({
     const awayWon =
         isFinal && (game.away_score ?? 0) > (game.home_score ?? 0);
 
+    const homeLeading =
+        isLive && (game.home_score ?? 0) > (game.away_score ?? 0);
+
+    const awayLeading =
+        isLive && (game.away_score ?? 0) > (game.home_score ?? 0);
+
     const showScores = isLive || isFinal;
 
     const statusBadgeClassName = `
@@ -258,8 +264,11 @@ export default function FeaturedGameCard({
                                 {game.home_score}
                             </span>
                             <span className="flex w-4.5 shrink-0 justify-center">
-                                {homeWon && (
-                                    <ChevronLeft size={18}/>
+                                {(homeWon || homeLeading) && (
+                                    <ChevronLeft
+                                        size={18}
+                                        className={homeWon ? "text-white" : "text-green-400"}
+                                    />
                                 )}
                             </span>
                         </div>
@@ -323,8 +332,11 @@ export default function FeaturedGameCard({
                                 {game.away_score}
                             </span>
                             <span className="flex w-4.5 shrink-0 justify-center">
-                                {awayWon && (
-                                    <ChevronLeft size={18}/>
+                                {(awayWon || awayLeading) && (
+                                    <ChevronLeft
+                                        size={18}
+                                        className={homeWon ? "text-white" : "text-green-400"}
+                                    />
                                 )}
                             </span>
                         </div>

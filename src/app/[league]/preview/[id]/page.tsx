@@ -858,7 +858,7 @@ export default function PreviewPage({ params }: Props) {
                         {/* STANDING */}
                         <div className="grid grid-cols-3 items-center border-b border-zinc-800 p-5">
                                 <div className="text-left font-semibold">
-                                    {game.home_standings ?? "-"}
+                                    #{game.home_standings ?? "-"}
                                 </div>
 
                             <div className="text-center text-xs text-zinc-500">
@@ -866,7 +866,7 @@ export default function PreviewPage({ params }: Props) {
                             </div>
 
                                 <div className="text-right font-semibold">
-                                    {game.away_standings ?? "-"}
+                                    #{game.away_standings ?? "-"}
                                 </div>
                         </div>
 

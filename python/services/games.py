@@ -937,58 +937,17 @@ def get_games(
         historical["status"] = encode_game_status("FINAL")
 
     # ---------------------------------
-    # ENSURE FETCHED GAMES HAVE A SEASON
+    # ASSIGN LATEST LEAGUE SEASON
     # ---------------------------------
 
-    if not fetched_games.empty:
+    historical["season"] = pd.to_numeric(
+        historical["season"],
+        errors="coerce",
+    )
 
-        # Normalize game IDs
-        fetched_games["game_id"] = (
-            fetched_games["game_id"]
-            .astype(str)
-            .str.strip()
-        )
+    latest_season = int(historical["season"].max())
 
-        historical["game_id"] = (
-            historical["game_id"]
-            .astype(str)
-            .str.strip()
-        )
-
-        # The processed CSV is the only source of season assignments
-        historical["season"] = pd.to_numeric(
-            historical["season"],
-            errors="coerce",
-        )
-
-        processed_seasons = (
-            historical
-            .dropna(subset=["season"])
-            .drop_duplicates("game_id", keep="last")
-            .set_index("game_id")["season"]
-        )
-
-        if processed_seasons.empty:
-            raise ValueError(
-                f"{league.upper()} processed CSV contains no valid "
-                "season assignments."
-            )
-
-        # Most recent season in the processed CSV
-        latest_season = int(processed_seasons.max())
-
-        # Match existing games to their processed season
-        matched_seasons = fetched_games["game_id"].map(
-            processed_seasons
-        )
-
-        # Existing games retain their processed season.
-        # New games receive the most recent processed season.
-        fetched_games["season"] = (
-            matched_seasons
-            .fillna(latest_season)
-            .astype(int)
-        )
+    fetched_games["season"] = latest_season
 
 
     performance_columns = [

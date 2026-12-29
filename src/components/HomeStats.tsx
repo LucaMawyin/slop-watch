@@ -207,7 +207,7 @@ export default function HomeStats(props : {
                                 </p>
 
                                 <p className={`
-                                    mt-3
+                                    mt-2
                                     truncate
                                     text-3xl
                                     font-bold

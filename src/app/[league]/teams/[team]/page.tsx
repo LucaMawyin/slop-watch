@@ -274,6 +274,7 @@ type TeamStat = {
         value: number;
         label: string;
     }[];
+    subtitle?: string;
 };
 
 export default function TeamPage({ params }: Props) {
@@ -641,7 +642,7 @@ export default function TeamPage({ params }: Props) {
     const teamStats: TeamStat[] = team
         ? [
             {
-                label: "STANDING",
+                label: "LEAGUE STANDING",
                 value: team.standing != null
                     ? `#${team.standing}`
                     : "—",
@@ -773,7 +774,16 @@ export default function TeamPage({ params }: Props) {
                                                 {stat.value}
                                             </AutoFitText>
                                         )}
+
+
                                     </div>
+
+                                    {stat.subtitle && (
+                                        <div className={`text-xs text-zinc-500 mt-1`}>
+                                            {stat.subtitle}
+                                        </div>                                        
+                                    )}
+
                                 </div>
                             ))}
                         </section>
