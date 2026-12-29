@@ -235,8 +235,8 @@ export default function FeaturedGameCard({
                         teamId={game.home_id}
                         teamName={game.home_name}
                         className="
-                            h-8
-                            w-8
+                            h-10
+                            w-10
                         "
                     />
                     <span className={`
@@ -300,8 +300,8 @@ export default function FeaturedGameCard({
                         teamId={game.away_id}
                         teamName={game.away_name}
                         className="
-                            h-8
-                            w-8
+                            h-10
+                            w-10
                         "
                     />
                     <span className={`
