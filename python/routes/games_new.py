@@ -17,6 +17,8 @@ from config.sports import (
     get_record_config,
 )
 
+from services.json import json_safe
+
 from services.cache import (
     make_cache_key,
     get_cached,
@@ -1203,6 +1205,8 @@ async def revalidate_game_response(
             live_score,
         )
 
+        result = json_safe(result)
+
         # ---------------------------------
         # UPDATE COMPLETE RESPONSE CACHE
         # ---------------------------------
@@ -1428,6 +1432,8 @@ async def game(
             live_score,
         )
 
+        result = json_safe(result)
+
         return cached_response(result)
 
     # ---------------------------------
@@ -1502,6 +1508,8 @@ async def game(
         result,
         live_score,
     )
+
+    result = json_safe(result)
 
     # ---------------------------------
     # CACHE COMPLETE RESPONSE
