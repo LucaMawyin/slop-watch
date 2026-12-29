@@ -7,6 +7,7 @@ import FeaturedGames from "@/components/FeaturedGames";
 import LeagueGrid from "@/components/LeagueGrid";
 import UpcomingGames from "@/components/UpcomingGames";
 import { useNotifications } from "@/components/NotificationProvider";
+import { AlertCircle, RefreshCw } from "lucide-react";
 
 export default function Home() {
     const [games, setGames] = useState<Game[]>([]);
@@ -16,6 +17,7 @@ export default function Home() {
     const { notify, dismiss, dismissAll } = useNotifications();
 
     const gamesRef = useRef<Game[]>([]);
+    const [retryKey, setRetryKey] = useState<number>(0);
 
     useEffect(() => {
         gamesRef.current = games;
@@ -132,7 +134,7 @@ export default function Home() {
             controller.abort();
             clearInterval(interval);
         };
-    }, []);
+    }, [retryKey]);
 
     useEffect(() => {
         if (loading || games.length === 0) return;
@@ -303,7 +305,67 @@ export default function Home() {
             </section>
 
             {error && games.length === 0 ? (
-                <p className="text-red-400">{error}</p>
+                <div className="
+                    flex
+                    w-full
+                    items-center
+                    justify-center
+                    px-6
+                    py-12
+                    text-white
+                ">
+                    <div className="w-full max-w-md text-center">
+                        <div className="
+                            mx-auto
+                            mb-5
+                            flex
+                            h-16
+                            w-16
+                            items-center
+                            justify-center
+                            rounded-full
+                            bg-red-500/10
+                        ">
+                            <AlertCircle className="h-8 w-8 text-red-400" />
+                        </div>
+
+                        <h2 className="text-2xl font-bold tracking-tight">
+                            Unable to Load Games
+                        </h2>
+
+                        <p className="mt-3 text-sm leading-relaxed text-gray-400">
+                            We couldn't load the games right now.
+                            Please check your connection and try again.
+                        </p>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setError(null);
+                                setLoading(true);
+                                setRetryKey((current) => current + 1);
+                            }}
+                            className="
+                                mt-7
+                                inline-flex
+                                items-center
+                                gap-2
+                                rounded-lg
+                                bg-white
+                                px-5
+                                py-3
+                                text-sm
+                                font-semibold
+                                text-black
+                                transition
+                                hover:bg-gray-200
+                            "
+                        >
+                            <RefreshCw className="h-4 w-4" />
+                            Try Again
+                        </button>
+                    </div>
+                </div>
             ) : (
                 <>
                     <HomeStats 

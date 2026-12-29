@@ -13,7 +13,7 @@ import {
 import { useRouter, useSearchParams, useParams } from "next/navigation";
 import DayPickerClient from "@/components/DayPicker";
 import GamesSkeleton from "@/components/GamesSkeleton";
-import { ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, X } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { leagues } from "@/lib/leagues";
 import { slugify } from "@/lib/slugify";
 import useSwipeNavigation from "@/lib/useSwipeNavigation";
@@ -25,6 +25,7 @@ function GamesContent() {
         `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
     const [games, setGames] = useState<Game[]>([]);
+    const [retryKey, setRetryKey] = useState<number>(0);
 
     const [previousGames, setPreviousGames] = useState<Game[]>([]);
     const [nextGames, setNextGames] = useState<Game[]>([]);
@@ -660,7 +661,7 @@ function GamesContent() {
             controller.abort();
             clearInterval(interval);
         };
-    }, [dateKey, league, sport, effectiveStart, effectiveEnd]);
+    }, [dateKey, league, sport, effectiveStart, effectiveEnd, retryKey]);
 
     const gamesRef = useRef<Game[]>([]);
 
@@ -959,7 +960,81 @@ function GamesContent() {
             {displayLoading ? (
                 <GamesSkeleton showLeague={!!sport}/>
             ) : error && displayGames.length === 0 ? (
-                <p className="mt-4 text-red-400!">{error}</p>
+                <div className="
+                    flex
+                    flex-1
+                    items-center
+                    justify-center
+                    px-6
+                    py-12
+                    text-white
+                ">
+                    <div className="
+                        w-full
+                        max-w-md
+                        text-center
+                    ">
+                        <div className="
+                            mx-auto
+                            mb-5
+                            flex
+                            h-16
+                            w-16
+                            items-center
+                            justify-center
+                            rounded-full
+                            bg-red-500/10
+                        ">
+                            <AlertCircle className="h-8 w-8 text-red-400" />
+                        </div>
+
+                        <h2 className="
+                            text-2xl
+                            font-bold
+                            tracking-tight
+                        ">
+                            Unable to Load Games
+                        </h2>
+
+                        <p className="
+                            mt-3
+                            text-sm
+                            leading-relaxed
+                            text-gray-400
+                        ">
+                            We couldn't load the games right now.
+                            Please check your connection and try again.
+                        </p>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setError(null);
+                                setLoading(true);
+                                setLoadedDateKey(null);
+                                setRetryKey((current: number) => current + 1);
+                            }}
+                            className="
+                                mt-7
+                                inline-flex
+                                items-center
+                                gap-2
+                                rounded-lg
+                                bg-white
+                                px-5
+                                py-3
+                                text-sm
+                                font-semibold
+                                text-black
+                                transition
+                                hover:bg-gray-200
+                            "
+                        >
+                            <RefreshCw className="h-4 w-4" />
+                            Try Again
+                        </button>
+                    </div>
+                </div>
             ) : displayGames.length === 0 ? (
                 <div className="mt-6 rounded-xl border border-zinc-800 bg-zinc-900 p-8 text-center">
                     <span className="text-lg font-semibold">
