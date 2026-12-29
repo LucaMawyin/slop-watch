@@ -893,6 +893,22 @@ def get_pregame_team_standings(
         keep="last",
     )
 
+    if "season_type" in season_games.columns:
+        season_games = season_games[
+            pd.to_numeric(
+                season_games["season_type"],
+                errors="coerce",
+            ) == 2
+        ].copy()
+
+    elif "is_postseason" in season_games.columns:
+        season_games = season_games[
+            pd.to_numeric(
+                season_games["is_postseason"],
+                errors="coerce",
+            ) == 0
+        ].copy()
+
     # ---------------------------------
     # COLLECT ALL TEAMS IN THIS SEASON
     # ---------------------------------

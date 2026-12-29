@@ -41,6 +41,7 @@ from services.data_cache import (
 from services.teams import (
     build_team_result,
     calculate_team_record,
+    get_pregame_team_standings,
 )
 
 from services.games import (
@@ -619,11 +620,37 @@ async def build_game_teams(
         away_id,
     )
 
+    # ---------------------------------
+    # CALCULATE PREGAME STANDINGS
+    # ---------------------------------
+
+    processed = await run_in_threadpool(
+        get_processed_data,
+        processed_path,
+    )
+
+    standings = await run_in_threadpool(
+        get_pregame_team_standings,
+        league,
+        processed,
+        game_data["date"],
+        game_data["season"],
+        home_id,
+        away_id,
+        game_data["home_full_name"],
+        game_data["away_full_name"],
+    )
+
+    home_standings = standings["home_standings"]
+    away_standings = standings["away_standings"]
+
     result = {
         "home_team": home_team,
         "away_team": away_team,
         "home_recent_games": home_team.get("recent_games", []),
         "away_recent_games": away_team.get("recent_games", []),
+        "home_standings": home_standings,
+        "away_standings": away_standings,
     }
 
     for outcome in get_record_config(league)["outcomes"]:
