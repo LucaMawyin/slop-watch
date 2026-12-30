@@ -570,6 +570,64 @@ def get_teams(league, raw_path=None, processed_path=None):
         teams["id"].astype(str).isin(active_team_ids)
     ].copy()
 
+    # ---------------------------------
+    # PREPARE CURRENT-SEASON GAMES ONCE
+    # ---------------------------------
+
+    current_season_games = completed_games[
+        pd.to_numeric(
+            completed_games["season"],
+            errors="coerce",
+        ) == current_season
+    ].copy()
+
+    if "season_type" in current_season_games.columns:
+        current_season_games = current_season_games[
+            pd.to_numeric(
+                current_season_games["season_type"],
+                errors="coerce",
+            ) == 2
+        ].copy()
+
+    elif "is_postseason" in current_season_games.columns:
+        current_season_games = current_season_games[
+            pd.to_numeric(
+                current_season_games["is_postseason"],
+                errors="coerce",
+            ) == 0
+        ].copy()
+
+
+    # ---------------------------------
+    # GROUP GAMES BY TEAM ID
+    # ---------------------------------
+
+    current_season_games = current_season_games.sort_values(
+        "date",
+        ascending=False,
+    )
+
+    home_games_by_team = {
+        team_id: group
+        for team_id, group in current_season_games.groupby(
+            "home_id",
+            sort=False,
+        )
+    }
+
+    away_games_by_team = {
+        team_id: group
+        for team_id, group in current_season_games.groupby(
+            "away_id",
+            sort=False,
+        )
+    }
+
+
+    # ---------------------------------
+    # CALCULATE EACH TEAM'S STATS
+    # ---------------------------------
+
     team_stats = []
 
     for _, team in teams.iterrows():
@@ -577,70 +635,52 @@ def get_teams(league, raw_path=None, processed_path=None):
         team_id = str(team["id"])
         team_name = team["full_name"]
 
-        team_games = completed_games[
-            (completed_games["home_id"] == team_id) |
-            (completed_games["away_id"] == team_id)
-        ].copy()
+        home_games = home_games_by_team.get(
+            team_id,
+            pd.DataFrame(),
+        )
+
+        away_games = away_games_by_team.get(
+            team_id,
+            pd.DataFrame(),
+        )
+
+        if home_games.empty:
+            team_games = away_games
+
+        elif away_games.empty:
+            team_games = home_games
+
+        else:
+            team_games = pd.concat(
+                [home_games, away_games],
+                ignore_index=False,
+            ).sort_values(
+                "date",
+                ascending=False,
+            )
 
         team_badness = None
 
         if not team_games.empty:
 
-            # Every team uses the same season.
-            season = current_season
+            latest_game = team_games.iloc[0]
 
-            season_games = team_games[
-                team_games["season"] == current_season
-            ].copy()
+            is_home = str(latest_game["home_id"]) == team_id
 
-            if "season_type" in season_games.columns:
-                season_games = season_games[
-                    pd.to_numeric(
-                        season_games["season_type"],
-                        errors="coerce",
-                    ) == 2
-                ].copy()
-
-            elif "is_postseason" in season_games.columns:
-                season_games = season_games[
-                    pd.to_numeric(
-                        season_games["is_postseason"],
-                        errors="coerce",
-                    ) == 0
-                ].copy()
-
-            # Get badness from the team's latest game in this season.
-            if not season_games.empty:
-
-                latest_game = (
-                    season_games
-                    .sort_values("date", ascending=False)
-                    .iloc[0]
-                )
-
-                is_home = str(latest_game["home_id"]) == team_id
-
-                team_badness = pd.to_numeric(
-                    latest_game[
-                        "home_badness" if is_home else "away_badness"
-                    ],
-                    errors="coerce",
-                )
-
-            record_stats = calculate_team_record(
-                season_games,
-                team_id,
-                team_name,
-                league,
+            team_badness = pd.to_numeric(
+                latest_game[
+                    "home_badness" if is_home else "away_badness"
+                ],
+                errors="coerce",
             )
 
-        else:
-            record_stats = calculate_team_record(
-                pd.DataFrame(),
-                team_id,
-                team_name,
-                league,
-            )
+        record_stats = calculate_team_record(
+            team_games,
+            team_id,
+            team_name,
+            league,
+        )
 
         team_stats.append({
             "id": team_id,

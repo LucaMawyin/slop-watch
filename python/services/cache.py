@@ -58,6 +58,7 @@ WARM_CACHE_PREVIEW_DAYS_START=30
 WARM_CACHE_PREVIEW_DAYS_END=30
 
 WARM_CACHE_WORKERS = int(os.environ.get("WARM_CACHE_WORKERS"))
+WARM_TEAM_LIST_WORKERS = int(os.environ.get("WARM_CACHE_WORKERS"))
 
 def debug_redis_connection():
     try:
@@ -654,61 +655,129 @@ def warm_cache(version: int):
 
     teams_to_warm = set()
     teams_cached = 0
+    league_team_results = []
 
-    for league in SPORT_CONFIG:
-        try:
-            log(f"START {league} teams request")
+    def fetch_league_teams(league):
 
-            response = requests.get(
-                f"{base_url}/api/teams",
-                params={
-                    "league": league,
-                    "version": version,
-                },
-                headers=headers,
-                timeout=(15, 300),
-            )
+        response = requests.get(
+            f"{base_url}/api/teams",
+            params={
+                "league": league,
+                "version": version,
+            },
+            headers=headers,
+            timeout=(15, 300),
+        )
 
-            log(f"{league} teams HTTP response: {response.status_code}")
+        response.raise_for_status()
 
-            response.raise_for_status()
+        return league, response.json()
 
-            teams = response.json()
 
-            log(f"SUCCESS {league} teams list: {len(teams)} teams")
+    # Fetch all league team lists concurrently
+    with ThreadPoolExecutor(
+        max_workers=WARM_TEAM_LIST_WORKERS
+    ) as executor:
 
-            for team in teams:
-                team_name = team.get("name")
-                team_id = team.get("id")
+        futures = {
+            executor.submit(fetch_league_teams, league): league
+            for league in SPORT_CONFIG
+        }
 
-                if not team_name:
-                    continue
+        for future in as_completed(futures):
 
-                team_cache_key = make_cache_key(
-                    "team",
-                    version,
-                    {
-                        "league": league,
-                        "team_slug": slugify(team_name),
-                        "team_id": str(team_id) if team_id is not None else None,
-                    },
+            league = futures[future]
+
+            try:
+                result_league, teams = future.result()
+
+                league_team_results.append((
+                    result_league,
+                    teams,
+                ))
+
+                log(
+                    f"SUCCESS {league} teams list: "
+                    f"{len(teams)} teams"
                 )
 
-                if get_cached(team_cache_key) is None:
-                    teams_to_warm.add((
-                        league,
-                        str(team_name),
-                        str(team_id) if team_id is not None else None,
-                    ))
-                else:
-                    teams_cached += 1
+            except Exception as e:
 
-        except Exception as e:
-            success = False
-            failure_reasons.append(
-                f"{league} team-list warming failed: {repr(e)}"
+                success = False
+
+                failure_reasons.append(
+                    f"{league} team-list warming failed: {repr(e)}"
+                )
+
+                log(
+                    f"FAILED {league} teams list: {repr(e)}"
+                )
+
+
+    # Build all team cache keys
+    team_cache_candidates = []
+
+    for league, teams in league_team_results:
+
+        for team in teams:
+
+            team_name = team.get("name")
+            team_id = team.get("id")
+
+            if not team_name:
+                continue
+
+            team_cache_key = make_cache_key(
+                "team",
+                version,
+                {
+                    "league": league,
+                    "team_slug": slugify(team_name),
+                    "team_id": str(team_id) if team_id is not None else None,
+                },
             )
-            log(f"FAILED {league} teams list: {repr(e)}")
+
+            team_cache_candidates.append((
+                team_cache_key,
+                league,
+                str(team_name),
+                str(team_id) if team_id is not None else None,
+            ))
+
+
+    # Check all team cache entries using Redis pipeline
+    team_cache_keys = [
+        candidate[0]
+        for candidate in team_cache_candidates
+    ]
+
+    team_cache_results = get_cached_many(team_cache_keys)
+
+    for candidate, cached_result in zip(
+        team_cache_candidates,
+        team_cache_results,
+    ):
+
+        _, league, team_name, team_id = candidate
+
+        if cached_result is None:
+
+            teams_to_warm.add((
+                league,
+                team_name,
+                team_id,
+            ))
+
+        else:
+
+            teams_cached += 1
+
+
+    log(
+        f"Team collection complete: "
+        f"{teams_cached} cached, "
+        f"{len(teams_to_warm)} need warming"
+    )
 
     # ---------------------------------
     # COLLECT UNIQUE TEAMS AND GAMES
@@ -855,7 +924,7 @@ def warm_cache(version: int):
     )
 
     def run_warm_task(task_number, task_type, task_data, warm_function):
-        max_attempts = 5
+        max_attempts = 3
         last_error = None
 
         for attempt in range(1, max_attempts + 1):
@@ -889,7 +958,7 @@ def warm_cache(version: int):
                 )
 
                 if attempt < max_attempts:
-                    delay = min(attempt * 5, 30)
+                    delay = min(attempt * 2, 6)
 
                     print(
                         f"[WARM {task_number}/{total_tasks}] "

@@ -260,3 +260,21 @@ main{
     }
 }
 
+@keyframes live-chevron {
+    0%, 100% {
+        transform: translateX(0);
+    }
+    50% {
+        transform: translateX(-3px);
+    }
+}
+
+.live-chevron {
+    animation: live-chevron 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .live-chevron {
+        animation: none;
+    }
+}

@@ -267,7 +267,10 @@ export default function FeaturedGameCard({
                                 {(homeWon || homeLeading) && (
                                     <ChevronLeft
                                         size={18}
-                                        className={homeWon ? "text-white" : "text-green-400"}
+                                        className={`
+                                            ${homeWon ? "text-white" : "text-green-400"}
+                                            ${isLive && homeLeading ? "live-chevron" : ""}
+                                        `}
                                     />
                                 )}
                             </span>
@@ -335,7 +338,10 @@ export default function FeaturedGameCard({
                                 {(awayWon || awayLeading) && (
                                     <ChevronLeft
                                         size={18}
-                                        className={homeWon ? "text-white" : "text-green-400"}
+                                        className={`
+                                            ${awayWon ? "text-white" : "text-green-400"}
+                                            ${isLive && awayLeading ? "live-chevron" : ""}
+                                        `}
                                     />
                                 )}
                             </span>
