@@ -262,15 +262,26 @@ main{
 
 @keyframes live-chevron {
     0%, 100% {
-        transform: translateX(0);
+        transform: translateX(1px);
     }
     50% {
-        transform: translateX(-3px);
+        transform: translateX(-1px);
+    }
+}
+
+@keyframes live-chevron-opacity {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.5 ;
     }
 }
 
 .live-chevron {
-    animation: live-chevron 1s ease-in-out infinite;
+    animation:
+        live-chevron 2.5s ease-in-out infinite,
+        live-chevron-opacity 4s infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

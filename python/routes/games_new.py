@@ -489,6 +489,60 @@ def get_game_team_record(
     )
 
 
+def get_team_recent_games_before_date(
+    processed_path,
+    game_date,
+    team_id,
+    limit=5,
+):
+    processed = get_processed_data(processed_path).copy()
+
+    processed["date"] = pd.to_datetime(
+        processed["date"],
+        utc=True,
+        errors="coerce",
+    )
+
+    processed["home_id"] = (
+        processed["home_id"].astype("string").str.strip()
+    )
+
+    processed["away_id"] = (
+        processed["away_id"].astype("string").str.strip()
+    )
+
+    kickoff = pd.Timestamp(game_date)
+
+    if kickoff.tzinfo is None:
+        kickoff = kickoff.tz_localize("UTC")
+    else:
+        kickoff = kickoff.tz_convert("UTC")
+
+    team_id = str(team_id)
+
+    recent = processed[
+        (
+            (processed["home_id"] == team_id)
+            | (processed["away_id"] == team_id)
+        )
+        & (processed["date"] < kickoff)
+        & processed["actual_slop"].notna()
+    ].copy()
+
+    recent = (
+        recent
+        .drop_duplicates(subset=["game_id"], keep="last")
+        .sort_values("date", ascending=False)
+        .head(limit)
+    )
+
+    recent = recent.astype(object).where(
+        pd.notna(recent),
+        None,
+    )
+
+    return recent.to_dict(orient="records")
+
 
 
 async def build_game_teams(
@@ -646,11 +700,35 @@ async def build_game_teams(
     home_standings = standings["home_standings"]
     away_standings = standings["away_standings"]
 
+    # ---------------------------------
+    # GET LAST 5 GAMES BEFORE FIXTURE DATE
+    # ---------------------------------
+
+    home_recent_games = await run_in_threadpool(
+        get_team_recent_games_before_date,
+        processed_path,
+        game_data["date"],
+        home_id,
+        5,
+    )
+
+    away_recent_games = await run_in_threadpool(
+        get_team_recent_games_before_date,
+        processed_path,
+        game_data["date"],
+        away_id,
+        5,
+    )
+
+    # ---------------------------------
+    # BUILD RESULT
+    # ---------------------------------
+
     result = {
         "home_team": home_team,
         "away_team": away_team,
-        "home_recent_games": home_team.get("recent_games", []),
-        "away_recent_games": away_team.get("recent_games", []),
+        "home_recent_games": home_recent_games,
+        "away_recent_games": away_recent_games,
         "home_standings": home_standings,
         "away_standings": away_standings,
     }

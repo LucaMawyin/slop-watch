@@ -653,7 +653,7 @@ export default function TeamPage({ params }: Props) {
                 record: formatRecord(team.record),
                 subtitle: formatRecord(team.record)
                     .map((item) => item.label)
-                    .join("-"),
+                    .join(" - "),
             },
             ...(team.points != null
                 ? [{
