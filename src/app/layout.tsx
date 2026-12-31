@@ -131,7 +131,6 @@ export default function RootLayout({
                 ))}
 
                 <NotificationProvider>
-                    <OutageModal />
                     <Navbar/>
                     <main className="flex flex-1">
                         {children}
