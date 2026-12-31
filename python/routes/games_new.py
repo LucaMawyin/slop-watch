@@ -1667,7 +1667,10 @@ async def game_score(game_id: str, request: Request):
     # CHECK REDIS BEFORE READING CSV
     # ---------------------------------
 
-    cached_score = get_cached(score_cache_key)
+    cached_score = await run_in_threadpool(
+        get_cached,
+        score_cache_key,
+    )
 
     if cached_score is not None:
 
@@ -1783,7 +1786,9 @@ async def game_score(game_id: str, request: Request):
 
             status = (
                 cached_score.get("status")
-                if cached_score is not None else None
+                if cached_score is not None
+                and cached_score.get("status") is not None
+                else encode_game_status("FINAL")
             )
 
             game_phase = (
@@ -2089,15 +2094,13 @@ async def game_score(game_id: str, request: Request):
 
         print(
             f"SCORE {game_id}: game completed; "
-            f"queuing for batch persistence",
+            f"queuing for background batch persistence",
             flush=True,
         )
 
         slot = request.state.dataset_slot
 
-        # Release this requests reader lease BEFORE waiting for batch
-        # Otherwise the batch writer could wait on requests that are
-        # themselves waiting for batch to finish
+        # Release reader before the batch writer starts.
         try:
             await run_in_threadpool(
                 release_dataset_reader,
@@ -2119,8 +2122,28 @@ async def game_score(game_id: str, request: Request):
                 },
             )
 
+        if not game_data:
+            print(
+                f"SCORE {game_id}: cannot queue completed game; "
+                f"game metadata missing from date cache",
+                flush=True,
+            )
+
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "Completed game metadata unavailable"
+                },
+            )
+
+        # Register game for batch persistence WITHOUT waiting.
         try:
-            result = await enqueue_completed_game(
+            print(
+                f"SCORE {game_id}: BACKGROUND QUEUE ACCEPTED",
+                flush=True,
+            )
+
+            await enqueue_completed_game(
                 league=league,
                 slot=slot,
                 game={
@@ -2130,111 +2153,76 @@ async def game_score(game_id: str, request: Request):
                     "game_phase": game_phase,
                     "phase_detail": phase_detail,
                     "game_data": game_data,
+                    "version": version,
                 },
+                wait=False,
             )
 
         except Exception as e:
             print(
-                f"SCORE {game_id}: batched persistence failed: {e}",
+                f"SCORE {game_id}: failed to queue persistence: {e}",
                 flush=True,
             )
 
             return JSONResponse(
                 status_code=500,
                 content={
-                    "error": "Could not persist completed game"
+                    "error": "Could not queue completed game"
                 },
             )
 
+        # ---------------------------------
+        # UPDATE LIVE SCORE CACHE
+        # ---------------------------------
+
+        pending_score = {
+            "game_id": int(game_id),
+            "home_score": home_score,
+            "away_score": away_score,
+            "status": encode_game_status("FINAL"),
+            "game_phase": game_phase,
+            "phase_detail": phase_detail,
+            "phase_remaining": phase_remaining,
+
+            # Preserve previously cached metrics.
+            "actual_slop": (
+                cached_score.get("actual_slop")
+                if cached_score is not None else None
+            ),
+            "actual_watchability": (
+                cached_score.get("actual_watchability")
+                if cached_score is not None else None
+            ),
+            "watchability_percentile": (
+                cached_score.get("watchability_percentile")
+                if cached_score is not None else None
+            ),
+            "slop_percentile": (
+                cached_score.get("slop_percentile")
+                if cached_score is not None else None
+            ),
+            "fetched_at": time.time(),
+        }
+
+        await run_in_threadpool(
+            set_cached,
+            score_cache_key,
+            pending_score,
+            86400,
+        )
+
         print(
-            f"SCORE {game_id}: successfully persisted through batch",
+            f"SCORE {game_id}: returned immediately; "
+            f"persistence running in background",
             flush=True,
         )
 
-        # ---------------------------------
-        # REFRESH BOTH TEAM CACHES
-        # ---------------------------------
+        print(
+            f"SCORE {game_id}: ABOUT TO RETURN RESPONSE",
+            flush=True,
+        )
 
-        base_url = os.environ.get("NEXT_PUBLIC_API_URL")
-        secret = os.environ.get("CACHE_WARM_KEY")
-
-        if base_url and secret:
-
-            home_name = (
-                game_data.get("home_name")
-                if game_data else None
-            )
-
-            away_name = (
-                game_data.get("away_name")
-                if game_data else None
-            )
-
-            home_id = (
-                game_data.get("home_id")
-                if game_data else None
-            )
-
-            away_id = (
-                game_data.get("away_id")
-                if game_data else None
-            )
-
-            teams_to_refresh = [
-                (home_name, home_id),
-                (away_name, away_id),
-            ]
-
-            for team_name, team_id in teams_to_refresh:
-
-                if not team_name:
-                    print(
-                        f"[TEAM CACHE] Missing team name for "
-                        f"{league} / Game {game_id}",
-                        flush=True,
-                    )
-                    continue
-
-                try:
-                    await run_in_threadpool(
-                        refresh_team_cache,
-                        base_url,
-                        secret,
-                        version,
-                        league,
-                        team_name,
-                        team_id,
-                    )
-
-                except Exception as exc:
-                    print(
-                        f"[TEAM CACHE] FAILED to refresh "
-                        f"{league} / {team_name}: {repr(exc)}"
-                        f"\n\n{'-' * 65}\n",
-                        flush=True,
-                    )
-
-        else:
-            print(
-                "[TEAM CACHE] Missing NEXT_PUBLIC_API_URL or "
-                "CACHE_WARM_KEY. Skipping team refresh."
-                f"\n\n{'-' * 65}\n",
-                flush=True,
-            )
-
-        return cached_response({
-            "game_id": int(game_id),
-            "home_score": result["home_score"],
-            "away_score": result["away_score"],
-            "status": encode_game_status("FINAL"),
-            "game_phase": result.get("game_phase", game_phase),
-            "phase_detail": result.get("phase_detail", phase_detail),
-            "phase_remaining": phase_remaining,
-            "actual_slop": result["actual_slop"],
-            "actual_watchability": result["actual_watchability"],
-            "watchability_percentile": result["watchability_percentile"],
-            "slop_percentile": result["slop_percentile"],
-        })
+        return cached_response(pending_score)
 
     # ---------------------------------
     # UPDATE LIVE-SCORE CACHE

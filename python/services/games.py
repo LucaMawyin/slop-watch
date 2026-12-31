@@ -41,7 +41,8 @@ from services.cache import (
     get_cached_many,
     get_model_version,
     make_cache_key,
-    cache_result
+    cache_result,
+    refresh_team_cache,
 )
 
 warnings.filterwarnings("ignore", category=DtypeWarning)
@@ -1492,6 +1493,7 @@ def get_games(
     return result
 
 
+
 async def flush_completed_game_batch(key, batch):
     await asyncio.sleep(COMPLETED_GAME_BATCH_DELAY)
 
@@ -1502,9 +1504,11 @@ async def flush_completed_game_batch(key, batch):
         completed_game_batches.pop(key, None)
 
     slot, league = key
+    
+    version = next(iter(batch["games"].values())).get("version")
 
     try:
-        # Acquire writer lock once for entire batch
+        # Acquire writer lock once for entire batch.
         await run_in_threadpool(begin_dataset_write, slot)
 
         try:
@@ -1517,7 +1521,7 @@ async def flush_completed_game_batch(key, batch):
         finally:
             await run_in_threadpool(end_dataset_write, slot)
 
-        # Validate entire result before resolving any requests
+        # Validate entire result before resolving any requests.
         missing = set(batch["games"]) - set(results)
 
         if missing:
@@ -1525,7 +1529,70 @@ async def flush_completed_game_batch(key, batch):
                 f"Batch returned no results for games: {sorted(missing)}"
             )
 
-        # Return each games own result to its waiting request
+        # ---------------------------------
+        # REFRESH TEAM CACHES
+        # ---------------------------------
+
+        base_url = os.environ.get("NEXT_PUBLIC_API_URL")
+        secret = os.environ.get("CACHE_WARM_KEY")
+
+        if base_url and secret:
+            refreshed_teams = set()
+
+            for game in batch["games"].values():
+                game_data = game.get("game_data") or {}
+
+                teams = [
+                    (
+                        game_data.get("home_name"),
+                        game_data.get("home_id"),
+                    ),
+                    (
+                        game_data.get("away_name"),
+                        game_data.get("away_id"),
+                    ),
+                ]
+
+                for team_name, team_id in teams:
+                    if not team_name:
+                        continue
+
+                    team_key = (team_name, str(team_id))
+
+                    if team_key in refreshed_teams:
+                        continue
+
+                    refreshed_teams.add(team_key)
+
+                    try:
+                        await run_in_threadpool(
+                            refresh_team_cache,
+                            base_url,
+                            secret,
+                            version,
+                            league,
+                            team_name,
+                            team_id,
+                        )
+
+                    except Exception as e:
+                        print(
+                            f"[BATCH TEAM CACHE ERROR] "
+                            f"{league.upper()} | {team_name}: {e}",
+                            flush=True,
+                        )
+
+        else:
+            print(
+                f"[BATCH TEAM CACHE] {league.upper()}: "
+                f"skipping refresh; missing API URL or cache warm key",
+                flush=True,
+            )
+
+        # ---------------------------------
+        # RESOLVE WAITING REQUESTS
+        # ---------------------------------
+
         for game_id, waiters in batch["waiters"].items():
             for future in waiters:
                 if not future.done():
@@ -1549,11 +1616,15 @@ async def flush_completed_game_batch(key, batch):
                     future.set_exception(exc)
 
 
-async def enqueue_completed_game(league, slot, game):
+
+async def enqueue_completed_game(league, slot, game, wait=True):
     game_id = normalize_game_id(game["game_id"])
     key = (slot, league)
 
-    future = asyncio.get_running_loop().create_future()
+    future = (
+        asyncio.get_running_loop().create_future()
+        if wait else None
+    )
 
     async with completed_game_batch_lock:
         batch = completed_game_batches.get(key)
@@ -1570,17 +1641,19 @@ async def enqueue_completed_game(league, slot, game):
                 flush_completed_game_batch(key, batch)
             )
 
-        # Only persist each game once in this batch
         if game_id not in batch["games"]:
             batch["games"][game_id] = {
                 **game,
                 "game_id": game_id,
             }
 
-        # Multiple requests for same game receive same result
-        batch["waiters"].setdefault(game_id, []).append(future)
+        if future is not None:
+            batch["waiters"].setdefault(game_id, []).append(future)
 
-    return await future
+    if future is not None:
+        return await future
+
+    return None
 
 
 def is_final_game_status(status):
