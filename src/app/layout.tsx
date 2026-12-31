@@ -3,6 +3,7 @@ import "./globals.css";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { NotificationProvider } from "@/components/NotificationProvider";
+import OutageModal from "@/components/OutageModal";
 
 const description = "Find the sloppiest upcoming sports games. Slop Watch ranks games based on how bad the matchup looks.";
 const siteUrl = "https://slopwatchsports.com"
@@ -130,6 +131,7 @@ export default function RootLayout({
                 ))}
 
                 <NotificationProvider>
+                    <OutageModal />
                     <Navbar/>
                     <main className="flex flex-1">
                         {children}
