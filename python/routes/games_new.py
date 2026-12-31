@@ -1836,7 +1836,10 @@ async def _game_score(game_id: str, request: Request):
                 }
             )
 
-            cached_games = get_cached(date_cache_key)
+            cached_games = await run_in_threadpool(
+                get_cached,
+                date_cache_key,
+            )
 
             if cached_games is not None:
 
@@ -1855,7 +1858,8 @@ async def _game_score(game_id: str, request: Request):
                         cached_game["phase_detail"] = phase_detail
                         cached_game["phase_remaining"] = phase_remaining
 
-                        set_cached(
+                        await run_in_threadpool(
+                            set_cached,
                             date_cache_key,
                             cached_games,
                         )
@@ -1882,7 +1886,10 @@ async def _game_score(game_id: str, request: Request):
                 },
             )
 
-            cached_game = get_cached(game_cache_key)
+            cached_game = await run_in_threadpool(
+                get_cached,
+                game_cache_key,
+            )
 
             if cached_game is not None:
 
@@ -1897,7 +1904,8 @@ async def _game_score(game_id: str, request: Request):
                 cached_game["phase_detail"] = phase_detail
                 cached_game["phase_remaining"] = phase_remaining
 
-                set_cached(
+                await run_in_threadpool(
+                    set_cached,
                     game_cache_key,
                     cached_game,
                 )
@@ -1987,7 +1995,10 @@ async def _game_score(game_id: str, request: Request):
         }
     )
 
-    cached_games = get_cached(date_cache_key)
+    cached_games = await run_in_threadpool(
+        get_cached,
+        date_cache_key,
+    )
 
     if cached_games is not None:
         for cached_game in cached_games:
@@ -2021,8 +2032,6 @@ async def _game_score(game_id: str, request: Request):
     # ALWAYS FETCH A FRESH LIVE SCORE
     # ---------------------------------
 
-    provider_start = time.perf_counter()
-
     print(f"SCORE {game_id}: waiting for provider slot", flush=True)
 
     semaphore_start = time.perf_counter()
@@ -2055,11 +2064,6 @@ async def _game_score(game_id: str, request: Request):
         print(f"Live score provider failed: {e}", flush=True)
         score = {}
 
-    print(
-        f"SCORE {game_id}: provider took "
-        f"{time.perf_counter() - provider_start:.3f}s",
-        flush=True,
-    )
 
     score = score or {}
 
@@ -2259,7 +2263,8 @@ async def _game_score(game_id: str, request: Request):
             "phase_remaining",
         )
     ):
-        set_cached(
+        await run_in_threadpool(
+            set_cached,
             score_cache_key,
             {
                 "game_id": int(game_id),
@@ -2287,7 +2292,7 @@ async def _game_score(game_id: str, request: Request):
                 ),
                 "fetched_at": time.time(),
             },
-            ttl=86400,
+            86400,
         )
 
     # ---------------------------------
@@ -2304,7 +2309,12 @@ async def _game_score(game_id: str, request: Request):
                 cached_game["phase_detail"] = phase_detail
                 cached_game["phase_remaining"] = phase_remaining
 
-                set_cached(date_cache_key, cached_games)
+                await run_in_threadpool(
+                    set_cached,
+                    date_cache_key,
+                    cached_games,
+                )
+                
                 break
 
     # ---------------------------------
@@ -2321,7 +2331,10 @@ async def _game_score(game_id: str, request: Request):
         },
     )
 
-    cached_game_detail = get_cached(game_cache_key)
+    cached_game_detail = await run_in_threadpool(
+        get_cached,
+        game_cache_key,
+    )
 
     if cached_game_detail is not None:
         cached_game_detail["home_score"] = home_score
@@ -2331,7 +2344,11 @@ async def _game_score(game_id: str, request: Request):
         cached_game_detail["phase_detail"] = phase_detail
         cached_game_detail["phase_remaining"] = phase_remaining
 
-        set_cached(game_cache_key, cached_game_detail)
+        await run_in_threadpool(
+            set_cached,
+            game_cache_key,
+            cached_game_detail,
+        )
 
 
     print(
