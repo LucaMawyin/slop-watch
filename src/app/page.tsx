@@ -14,7 +14,79 @@ export default function Home() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    const { notify, dismiss, dismissAll } = useNotifications();
+    const { dismissAll } = useNotifications();
+
+    const fetchLiveScores = async (
+        liveGames: Game[],
+        signal: AbortSignal
+    ): Promise<{
+        game: Game;
+        updatedGame: Partial<Game>;
+    }[]> => {
+        const results: {
+            game: Game;
+            updatedGame: Partial<Game>;
+        }[] = [];
+
+        let nextIndex = 0;
+
+        const worker = async () => {
+            while (nextIndex < liveGames.length) {
+                if (signal.aborted) return;
+
+                const game = liveGames[nextIndex++];
+
+                try {
+                    const params = new URLSearchParams({
+                        league: game.league,
+                        date: game.date,
+                    });
+
+                    const response = await fetch(
+                        `${process.env.NEXT_PUBLIC_API_URL}/api/game/${game.game_id}/score?${params}`,
+                        {
+                            cache: "no-store",
+                            signal,
+                        }
+                    );
+
+                    if (!response.ok) {
+                        throw new Error(
+                            `Failed to fetch score for ${game.game_id}`
+                        );
+                    }
+
+                    const updatedGame: Partial<Game> =
+                        await response.json();
+
+                    results.push({
+                        game,
+                        updatedGame,
+                    });
+
+                } catch (error) {
+                    if (
+                        error instanceof Error &&
+                        error.name !== "AbortError"
+                    ) {
+                        console.error(
+                            `Score request failed for game ${game.game_id}:`,
+                            error
+                        );
+                    }
+                }
+            }
+        };
+
+        await Promise.all(
+            Array.from(
+                { length: Math.min(3, liveGames.length) },
+                () => worker()
+            )
+        );
+
+        return results;
+    };
 
     const gamesRef = useRef<Game[]>([]);
     const [retryKey, setRetryKey] = useState<number>(0);
@@ -168,32 +240,9 @@ export default function Home() {
                     )
                     .slice(0, 3);
 
-                const results = await Promise.allSettled(
-                    liveGames.map(async (game) => {
-                        const params = new URLSearchParams({
-                            league: game.league,
-                            date: game.date,
-                        });
-
-                        const response = await fetch(
-                            `${process.env.NEXT_PUBLIC_API_URL}/api/game/${game.game_id}/score?${params}`,
-                            {
-                                cache: "no-store",
-                                signal: controller.signal,
-                            }
-                        );
-
-                        if (!response.ok) {
-                            throw new Error(`Failed to fetch score for ${game.game_id}`);
-                        }
-
-                        const updatedGame: Partial<Game> = await response.json();
-
-                        return {
-                            game,
-                            updatedGame,
-                        };
-                    })
+                const results = await fetchLiveScores(
+                    liveGames,
+                    controller.signal
                 );
 
                 if (controller.signal.aborted) return;
@@ -202,24 +251,24 @@ export default function Home() {
                     current.map((game) => {
                         const result = results.find(
                             (item) =>
-                                item.status === "fulfilled" &&
-                                item.value.game.game_id === game.game_id &&
-                                item.value.game.league === game.league
+                                String(item.game.game_id) === String(game.game_id) &&
+                                item.game.league === game.league
                         );
 
-                        return result?.status === "fulfilled"
-                            ? {
-                                ...game,
-                                ...Object.fromEntries(
-                                    Object.entries(result.value.updatedGame).map(([key, value]) => [
-                                        key,
-                                        value ?? game[key as keyof Game],
-                                    ])
-                                ),
-                            }
-                            : game;
+                        if (!result) return game;
+
+                        return {
+                            ...game,
+                            ...Object.fromEntries(
+                                Object.entries(result.updatedGame).map(([key, value]) => [
+                                    key,
+                                    value ?? game[key as keyof Game],
+                                ])
+                            ),
+                        };
                     })
                 );
+
             } catch (error) {
                 if (
                     error instanceof Error &&

@@ -663,6 +663,71 @@ function GamesContent() {
         };
     }, [dateKey, league, sport, effectiveStart, effectiveEnd, retryKey]);
 
+
+    const fetchLiveScores = async (
+        liveGames: Game[],
+        signal: AbortSignal
+    ): Promise<(LiveScore & { league: string })[]> => {
+        const scores: (LiveScore & { league: string })[] = [];
+        let nextIndex = 0;
+
+        const worker = async () => {
+            while (nextIndex < liveGames.length) {
+                if (signal.aborted) return;
+
+                const index = nextIndex++;
+                const game = liveGames[index];
+
+                try {
+                    const params = new URLSearchParams({
+                        league: game.league,
+                        date: game.date,
+                    });
+
+                    const url =
+                        `${process.env.NEXT_PUBLIC_API_URL}/api/game/${game.game_id}/score?${params}`;
+
+                    const response = await fetch(url, {
+                        cache: "no-store",
+                        signal,
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+
+                    const score: LiveScore = await response.json();
+
+                    scores.push({
+                        ...score,
+                        league: game.league,
+                    });
+
+                } catch (error) {
+                    if (
+                        error instanceof Error &&
+                        error.name !== "AbortError"
+                    ) {
+                        console.error(
+                            `Score request failed for game ${game.game_id}:`,
+                            error
+                        );
+                    }
+                }
+            }
+        };
+
+        await Promise.all(
+            Array.from(
+                { length: Math.min(4, liveGames.length) },
+                () => worker()
+            )
+        );
+
+        return scores;
+    };
+
+
     const gamesRef = useRef<Game[]>([]);
 
     useEffect(() => {
@@ -695,50 +760,13 @@ function GamesContent() {
                             new Date(b.date).getTime()
                     );
 
-                const results = await Promise.allSettled(
-                    liveGames.map(async (game) => {
-                        const params = new URLSearchParams({
-                            league: game.league,
-                            date: game.date,
-                        });
-
-                        const url =
-                            `${process.env.NEXT_PUBLIC_API_URL}/api/game/${game.game_id}/score?${params}`;
-
-                        const response = await fetch(url, {
-                            cache: "no-store",
-                            signal: controller.signal,
-                        });
-
-                        if (!response.ok) {
-                            throw new Error(
-                                `Game ${game.game_id}: HTTP ${response.status}`
-                            );
-                        }
-
-                        const score: LiveScore = await response.json();
-
-                        return {
-                            ...score,
-                            league: game.league,
-                        };
-                    })
+                const scores = await fetchLiveScores(
+                    liveGames,
+                    controller.signal
                 );
 
                 if (controller.signal.aborted) return;
 
-                const scores: (LiveScore & { league: string })[] = [];
-
-                results.forEach((result, index) => {
-                    if (result.status === "fulfilled") {
-                        scores.push(result.value);
-                    } else {
-                        console.error(
-                            `Score request failed for game ${liveGames[index].game_id}:`,
-                            result.reason
-                        );
-                    }
-                });
 
                 setGames((currentGames) =>
                     currentGames.map((game) => {
