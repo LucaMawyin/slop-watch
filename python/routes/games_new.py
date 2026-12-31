@@ -79,6 +79,7 @@ LIVE_SCORE_CACHE_SECONDS = 30
 GAMES_REFRESH_TASKS = set()
 GAME_REFRESH_TASKS = set()
 LIVE_SCORE_SEMAPHORE = asyncio.Semaphore(4)
+LIVE_SCORE_LOCKS = {}
 
 
 async def get_game_live_score(game_id, league, date):
@@ -1610,7 +1611,7 @@ async def game(
 
 
 
-async def game_score(game_id: str, request: Request):
+async def _game_score(game_id: str, request: Request):
 
     league = request.query_params.get("league")
     game_date = request.query_params.get("date")
@@ -2021,16 +2022,35 @@ async def game_score(game_id: str, request: Request):
     # ---------------------------------
 
     provider_start = time.perf_counter()
-    print(f"SCORE {game_id}: fetching provider score", flush=True)
+
+    print(f"SCORE {game_id}: waiting for provider slot", flush=True)
+
+    semaphore_start = time.perf_counter()
 
     try:
         async with LIVE_SCORE_SEMAPHORE:
+
+            print(
+                f"SCORE {game_id}: acquired provider slot "
+                f"after {time.perf_counter() - semaphore_start:.3f}s",
+                flush=True,
+            )
+
+            provider_start = time.perf_counter()
+
             score = await run_in_threadpool(
                 get_live_score,
                 league,
                 game_id,
                 game_date,
             )
+
+            print(
+                f"SCORE {game_id}: actual provider call took "
+                f"{time.perf_counter() - provider_start:.3f}s",
+                flush=True,
+            )
+
     except Exception as e:
         print(f"Live score provider failed: {e}", flush=True)
         score = {}
@@ -2337,3 +2357,27 @@ async def game_score(game_id: str, request: Request):
 
 
 
+async def game_score(game_id: str, request: Request):
+
+    league = request.query_params.get("league")
+    game_date = request.query_params.get("date")
+
+    lock_key = (
+        request.state.dataset_slot,
+        request.state.cache_version,
+        league,
+        str(game_id),
+        game_date,
+    )
+
+    lock = LIVE_SCORE_LOCKS.get(lock_key)
+
+    if lock is None:
+        lock = asyncio.Lock()
+        LIVE_SCORE_LOCKS[lock_key] = lock
+
+    async with lock:
+        return await _game_score(
+            game_id,
+            request,
+        )

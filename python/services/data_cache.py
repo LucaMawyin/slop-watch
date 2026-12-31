@@ -11,6 +11,10 @@ MAX_CACHE_SIZE = 30
 _cache = OrderedDict()
 _cache_lock = RLock()
 
+# Prevent duplicate CSV loads for the same dataset/dtype
+_load_locks = {}
+_load_locks_lock = RLock()
+
 
 def _normalize_dtype(dtype):
     if dtype is None:
@@ -41,10 +45,11 @@ def get_processed_data(path, dtype=None):
     path = Path(path).resolve()
     stat = path.stat()
 
-    dtype_key = json.dumps(
-        _normalize_dtype(dtype),
-        sort_keys=True,
-    ) if dtype is not None else None
+    dtype_key = (
+        json.dumps(_normalize_dtype(dtype), sort_keys=True)
+        if dtype is not None
+        else None
+    )
 
     cache_key = (
         str(path),
@@ -53,11 +58,32 @@ def get_processed_data(path, dtype=None):
         dtype_key,
     )
 
+    # Fast cache lookup
     with _cache_lock:
+        cached = _cache.get(cache_key)
 
-        if cache_key in _cache:
+        if cached is not None:
             _cache.move_to_end(cache_key)
-            return _cache[cache_key]
+            return cached
+
+    # Get a per-cache-key loading lock
+    with _load_locks_lock:
+        load_lock = _load_locks.get(cache_key)
+
+        if load_lock is None:
+            load_lock = RLock()
+            _load_locks[cache_key] = load_lock
+
+    # Only one thread loads a particular dataset version
+    with load_lock:
+
+        # Another thread may have populated the cache while we waited
+        with _cache_lock:
+            cached = _cache.get(cache_key)
+
+            if cached is not None:
+                _cache.move_to_end(cache_key)
+                return cached
 
         normalized_dtype = (
             json.loads(dtype_key)
@@ -65,15 +91,18 @@ def get_processed_data(path, dtype=None):
             else None
         )
 
+        # Expensive disk operation happens outside the main cache lock
         df = pd.read_csv(
             path,
             dtype=normalized_dtype,
         )
 
-        _cache[cache_key] = df
+        with _cache_lock:
+            _cache[cache_key] = df
+            _cache.move_to_end(cache_key)
 
-        while len(_cache) > MAX_CACHE_SIZE:
-            _cache.popitem(last=False)
+            while len(_cache) > MAX_CACHE_SIZE:
+                _cache.popitem(last=False)
 
         return df
 
@@ -81,14 +110,12 @@ def get_processed_data(path, dtype=None):
 def clear_processed_cache(path=None):
     with _cache_lock:
 
-        # Clear everything when no path is supplied.
         if path is None:
             _cache.clear()
             return
 
         target_path = str(Path(path).resolve())
 
-        # Remove only entries belonging to this dataset.
         keys_to_remove = [
             key
             for key in _cache
