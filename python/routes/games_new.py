@@ -1436,19 +1436,6 @@ async def game(
             cached_revision != processed_revision
         )
 
-        print(
-            f"\n[GAME RESPONSE CACHE DEBUG]"
-            f"\nGame: {league} / {game_id}"
-            f"\nCached revision: {cached_revision}"
-            f"\nProcessed revision: {processed_revision}"
-            f"\nIs stale: {is_stale}"
-            f"\nCached home record: "
-            f"{[cached_response_data.get(f'home_season_{x}') for x in get_record_config(league)['outcomes']]}"
-            f"\nCached away record: "
-            f"{[cached_response_data.get(f'away_season_{x}') for x in get_record_config(league)['outcomes']]}",
-            flush=True,
-        )
-
         # ---------------------------------
         # SCHEDULE BACKGROUND REVALIDATION
         # ---------------------------------
