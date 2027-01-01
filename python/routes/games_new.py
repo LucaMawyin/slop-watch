@@ -801,7 +801,7 @@ async def revalidate_games_cache(
         print(
             f"[GAMES CACHE] Revalidation success\n"
             f"  League: {current_league.upper()}\n"
-            f"  Dates: {dates}"
+            f"  Dates: {dates}\n"
             f"\n{'-' * 65}\n",
             flush=True,
         )
