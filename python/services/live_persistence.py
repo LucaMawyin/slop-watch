@@ -501,7 +501,8 @@ def persist_completed_games_batch(
             )
 
             print(
-                f"[BATCH PERSIST] {league.upper()}\n"
+                f"[BATCH PERSIST]\n"
+                f"  League: {league.upper()}\n"
                 f"  Missing games inserted: {len(missing_rows)}\n"
                 f"  Games: {[row['game_id'] for row in missing_rows]}\n"
                 f"\n{'-' * 65}\n",
