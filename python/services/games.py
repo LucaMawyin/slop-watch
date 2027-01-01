@@ -1582,9 +1582,9 @@ async def flush_completed_game_batch(key, batch):
                     except Exception as e:
                         print(
                             f"[BATCH TEAM CACHE ERROR]\n"
-                            f"  {league.upper()}\n"
-                            f"  {team_name}\n"
-                            f"  {e}\n",
+                            f"  League: {league.upper()}\n"
+                            f"  Team: {team_name}\n"
+                            f"  Error: {e}\n",
                             f"\n{'-' * 65}\n",
                             flush=True,
                         )
@@ -1608,7 +1608,7 @@ async def flush_completed_game_batch(key, batch):
         print(
             f"[BATCH PERSIST]\n"
             f"  League: {league.upper()}\n"
-            f"  {len(batch['games'])} games persisted in one rebuild\n"
+            f"  Games persisted: {len(batch['games'])}ß\n"
             f"\n{'-' * 65}\n",
             flush=True,
         )
