@@ -51,11 +51,11 @@ MODEL_VERSIONS_CACHE = {}
 MODEL_VERSIONS_LOCK = threading.Lock()
 MODEL_VERSIONS_CACHE_MAX = 128
 
-WARM_CACHE_DAYS_START=1
-WARM_CACHE_DAYS_END=1
+WARM_CACHE_DAYS_START=60
+WARM_CACHE_DAYS_END=60
 
-WARM_CACHE_PREVIEW_DAYS_START=1
-WARM_CACHE_PREVIEW_DAYS_END=1
+WARM_CACHE_PREVIEW_DAYS_START=30
+WARM_CACHE_PREVIEW_DAYS_END=30
 
 WARM_CACHE_WORKERS = int(os.environ.get("WARM_CACHE_WORKERS"))
 WARM_TEAM_LIST_WORKERS = int(os.environ.get("WARM_CACHE_WORKERS"))
@@ -517,8 +517,8 @@ def warm_cache(version: int):
     def log(message):
         elapsed = time.perf_counter() - warm_start
         print(
-            f"[WARM +{elapsed:.2f}s] {message}"
-            f"\n\n{'-' * 65}\n",
+            f"[WARM +{elapsed:.2f}s] {message}\n"
+            f"\n{'-' * 65}\n",
             flush=True
         )
 

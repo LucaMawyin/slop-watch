@@ -1606,8 +1606,10 @@ async def flush_completed_game_batch(key, batch):
                     future.set_result(results[game_id])
 
         print(
-            f"[BATCH PERSIST] {league.upper()} | "
-            f"{len(batch['games'])} games persisted in one rebuild",
+            f"[BATCH PERSIST]\n"
+            f"  League: {league.upper()}\n"
+            f"  {len(batch['games'])} games persisted in one rebuild\n"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -1796,17 +1798,17 @@ async def process_league_games(
                     still_missing.append(current_date)
 
             print(
-                f"{current_league}: "
-                f"{len(cached_by_date)} cached dates, "
-                f"{len(still_missing)} missing dates "
-                f"(after lock check)\n"
+                f"[GAMES CACHE CHECK]\n"
+                f"  League: {current_league.upper()}\n"
+                f"  Cached dates: {len(cached_by_date)}\n"
+                f"  Missing dates: {len(still_missing)} (after lock check)\n"
                 f"\n{'-' * 65}\n",
                 flush=True,
             )
 
             print(
                 f"[GAMES PREDICTION CHECK]\n"
-                f"  League: {current_league}\n"
+                f"  League: {current_league.upper()}\n"
                 f"  Requested dates: {len(dates)}\n"
                 f"  Initially missing: {len(missing_dates)}\n"
                 f"  Still missing: {len(still_missing)}\n"

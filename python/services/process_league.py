@@ -560,7 +560,10 @@ def process_league(league, raw_path=None, output_path=None):
             temp_path.unlink()
 
     print(
-        f"Processed {league.upper()}: {len(games)} games",
+        f"[LEAGUE PROCESSING]\n"
+        f"  League: {league.upper()}\n"
+        f"  Games: {len(games)}\n",
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 

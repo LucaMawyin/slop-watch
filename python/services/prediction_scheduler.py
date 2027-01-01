@@ -20,8 +20,10 @@ async def acquire_games_priority():
         GAMES_WAITING += 1
 
         print(
-            f"[PRIORITY] GAMES WAITING: {GAMES_WAITING} | "
-            f"Teams active: {ACTIVE_TEAM_PREDICTIONS}",
+            f"[PRIORITY]\n"
+            f"  Games waiting: {GAMES_WAITING}\n"
+            f"  Teams active: {ACTIVE_TEAM_PREDICTIONS}\n"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 

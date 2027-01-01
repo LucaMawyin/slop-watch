@@ -439,7 +439,7 @@ def update_data(
                 games.append(new_games)
 
     if not games:
-        print(f"{league.upper()}: no new games found")
+        print(f"{league.upper()}: no new games found\n")
         new_games = pd.DataFrame()
     else:
         new_games = pd.concat(games, ignore_index=True)
@@ -779,8 +779,12 @@ def update_data(
     )
 
     print(
-        f"{league.upper()}: refreshed {len(new_games)} games, "
-        f"removed {removed_count} games before {cutoff_date.date()}"
+        f"[LEAGUE REFRESH]\n"
+        f"  League: {league.upper()}\n"
+        f"  Games refreshed: {len(new_games)}\n"
+        f"  Games removed before {cutoff_date.date()}: {removed_count}\n"
+        f"\n{'-' * 65}\n",
+        flush=True,
     )
 
     return changes
@@ -794,7 +798,7 @@ def update_all_data(
 
     for league in SPORT_CONFIG:
 
-        print(f"\n{'=' * 50}")
+        print(f"{'=' * 50}")
         print(f"Updating {league.upper()} data")
         print(f"{'=' * 50}\n", flush=True)
 

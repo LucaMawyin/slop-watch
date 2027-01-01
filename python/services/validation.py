@@ -10,9 +10,10 @@ from services.data_cache import (
 def validate_games_against_processed(all_games, slot="primary"):
 
     print(
-        f"[VALIDATION] STARTING | Slot: {slot} | "
-        f"Games received: {len(all_games)}"
-        f"\n\n{'-' * 65}\n",
+        f"[VALIDATION] STARTING\n"
+        f"  Slot: {slot}\n"
+        f"  Games received: {len(all_games)}\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -37,11 +38,11 @@ def validate_games_against_processed(all_games, slot="primary"):
         skipped = len(all_league_games) - len(league_games)
 
         print(
-            f"[VALIDATION] {league.upper()} | "
-            f"Total games: {len(all_league_games)} | "
-            f"Completed: {len(league_games)} | "
-            f"Skipped (not completed): {skipped}"
-            f"\n\n{'-' * 65}\n",
+            f"[VALIDATION] {league.upper()}\n"
+            f"  Total games: {len(all_league_games)}\n"
+            f"  Completed: {len(league_games)}\n"
+            f"  Skipped (not completed): {skipped}\n"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -52,9 +53,9 @@ def validate_games_against_processed(all_games, slot="primary"):
             _, processed_path = get_dataset_paths(league, slot)
 
             print(
-                f"[VALIDATION] {league.upper()} | "
-                f"Loading: {processed_path}"
-                f"\n\n{'-' * 65}\n",
+                f"[VALIDATION] {league.upper()}\n"
+                f"  Loading: {processed_path}\n"
+                f"\n{'-' * 65}\n",
                 flush=True,
             )
 
@@ -168,13 +169,13 @@ def validate_games_against_processed(all_games, slot="primary"):
             total_team_mismatches += team_mismatches
 
             print(
-                f"[VALIDATION] {league.upper()} COMPLETE | "
-                f"Received: {len(league_games)} | "
-                f"Matched IDs: {checked} | "
-                f"Missing: {missing} | "
-                f"Date mismatches: {date_mismatches} | "
-                f"Team mismatches: {team_mismatches}"
-                f"\n\n{'-' * 65}\n",
+                f"[VALIDATION] {league.upper()} COMPLETE\n"
+                f"  Received: {len(league_games)}\n"
+                f"  Matched IDs: {checked}\n"
+                f"  Missing: {missing}\n"
+                f"  Date mismatches: {date_mismatches}\n"
+                f"  Team mismatches: {team_mismatches}\n"
+                f"\n{'-' * 65}\n",
                 flush=True,
             )
 
@@ -190,13 +191,13 @@ def validate_games_against_processed(all_games, slot="primary"):
             )
 
     print(
-        f"[VALIDATION] SUMMARY | "
-        f"Checked: {total_checked} | "
-        f"Missing: {total_missing} | "
-        f"Date mismatches: {total_date_mismatches} | "
-        f"Team mismatches: {total_team_mismatches} | "
-        f"Errors: {len(errors)}"
-        f"\n\n{'-' * 65}\n",
+        f"[VALIDATION] SUMMARY\n"
+        f"  Checked: {total_checked}\n"
+        f"  Missing: {total_missing}\n"
+        f"  Date mismatches: {total_date_mismatches}\n"
+        f"  Team mismatches: {total_team_mismatches}\n"
+        f"  Errors: {len(errors)}\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 

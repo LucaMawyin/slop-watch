@@ -1053,14 +1053,14 @@ export default function PreviewPage({ params }: Props) {
                                                     active:bg-zinc-800
                                                 "
                                             >
-                                                <div>
+                                                <div className="flex flex-col gap-1 items-start">
                                                     {(game.season_type === 1 || game.season_type === 3) && (
                                                         <div className="text-xs mb-2 text-zinc-500 tracking-wide">
                                                             {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
                                                         </div>
                                                     )}
 
-                                                    <div className="text-xs mb-1 text-zinc-500">
+                                                    <div className="text-xs text-zinc-500">
                                                         {new Date(recent_game.date).toLocaleDateString([], {
                                                             weekday: "short",
                                                             month: "short",
@@ -1069,23 +1069,33 @@ export default function PreviewPage({ params }: Props) {
                                                         })}
                                                     </div>
 
-                                                    <div className="text-sm flex flex-row items-center gap-2">
-                                                        <span
-                                                            className={
-                                                                won
-                                                                    ? "text-green-400"
-                                                                    : tie
-                                                                        ? "text-yellow-400"
-                                                                        : "text-red-400"
-                                                            }
-                                                        >
-                                                            {won ? "W" : tie ? "T" : "L"}
-                                                        </span>
-                                                        <span className="text-nowrap">
-                                                            {teamScore} - {opponentScore}
-                                                        </span>
-                                                        
+                                                    <div className="
+                                                        text-sm 
+                                                        flex 
+                                                        flex-col 
+                                                        sm:flex-row-reverse 
+                                                        justify
+                                                        sm:gap-2
+                                                    ">
                                                         {statusBadge}
+                                                        <div className="flex flex-row gap-2">
+                                                            <span
+                                                                className={
+                                                                    won
+                                                                        ? "text-green-400"
+                                                                        : tie
+                                                                            ? "text-yellow-400"
+                                                                            : "text-red-400"
+                                                                }
+                                                            >
+                                                                {won ? "W" : tie ? "T" : "L"}
+                                                            </span>
+                                                            <span className="text-nowrap">
+                                                                {teamScore} - {opponentScore}
+                                                            </span>                                                            
+                                                        </div>
+
+                                                        
                                                     </div>
 
                                                     <div className="text-xs text-zinc-500">
@@ -1226,13 +1236,13 @@ export default function PreviewPage({ params }: Props) {
                                                     active:bg-zinc-800
                                                 "
                                             >
-                                                <div>
+                                                <div className="flex flex-col gap-1 items-start">
                                                     {(game.season_type === 1 || game.season_type === 3) && (
                                                         <div className="text-xs mb-2 text-zinc-500 tracking-wide">
                                                             {game.season_type === 1 ? "PRESEASON" : "PLAYOFFS"}
                                                         </div>
                                                     )}
-                                                    <div className="text-xs mb-1 text-zinc-500">
+                                                    <div className="text-xs text-zinc-500">
                                                         {new Date(recent_game.date).toLocaleDateString([], {
                                                             weekday: "short",
                                                             month: "short",
@@ -1240,23 +1250,32 @@ export default function PreviewPage({ params }: Props) {
                                                             year: "numeric",
                                                         })}
                                                     </div>
-                                                    <div className="text-sm flex flex-row items-center gap-2">
-                                                        <span
-                                                            className={
-                                                                won
-                                                                    ? "text-green-400"
-                                                                    : tie
-                                                                        ? "text-yellow-400"
-                                                                        : "text-red-400"
-                                                            }
-                                                        >
-                                                            {won ? "W" : tie ? "T" : "L"}
-                                                        </span>
-                                                        <span className="text-nowrap">
-                                                            {teamScore} - {opponentScore}
-                                                        </span>
-                                                        
+
+                                                    <div className="
+                                                        text-sm 
+                                                        flex 
+                                                        flex-col 
+                                                        sm:flex-row-reverse 
+                                                        sm:gap-2
+                                                    ">
                                                         {statusBadge}
+                                                        <div className="flex flex-row gap-2">
+                                                            <span
+                                                                className={
+                                                                    won
+                                                                        ? "text-green-400"
+                                                                        : tie
+                                                                            ? "text-yellow-400"
+                                                                            : "text-red-400"
+                                                                }
+                                                            >
+                                                                {won ? "W" : tie ? "T" : "L"}
+                                                            </span>
+                                                            <span className="text-nowrap">
+                                                                {teamScore} - {opponentScore}
+                                                            </span>          
+
+                                                        </div>
                                                     </div>
 
                                                     <div className="text-xs text-zinc-500">

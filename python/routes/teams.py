@@ -398,9 +398,9 @@ async def cancel_team_refresh():
     generation = cancel_team_refresh_generation()
 
     print(
-        f"[TEAM REFRESH] CANCELLATION REQUESTED | "
-        f"Generation: {generation}"
-        f"\n\n{'-' * 65}\n",
+        f"[TEAM REFRESH] CANCELLATION REQUESTED\n"
+        f"  Generation: {generation}\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 

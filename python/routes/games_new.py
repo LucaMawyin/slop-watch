@@ -799,14 +799,19 @@ async def revalidate_games_cache(
             )
 
         print(
-            f"[GAMES CACHE] Revalidated {current_league}: {dates}",
+            f"[GAMES CACHE] Revalidation success\n"
+            f"  League: {current_league.upper()}\n"
+            f"  Dates: {dates}"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
     except Exception as exc:
         print(
-            f"[GAMES CACHE] Revalidation failed for "
-            f"{current_league}: {exc}",
+            f"[GAMES CACHE] Revalidation failed\n"
+            f"  League: {current_league.upper()}\n"
+            f"  Error: {exc}\n"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -1002,7 +1007,7 @@ async def games(
 
                 print(
                     f"[GAMES CACHE STALE] {current_league.upper()}\n"
-                    f"  {date}\n"
+                    f"  Date: {date}\n"
                     f"  Cached revision: {cached_revision}\n"
                     f"  Current revision: {current_revision}\n"
                     f"\n{'-' * 65}\n",
@@ -1065,8 +1070,10 @@ async def games(
         GAMES_REFRESH_TASKS.add(refresh_key)
 
         print(
-            f"[GAMES CACHE] Scheduling background refresh: "
-            f"{current_league.upper()} | {dates_to_refresh}",
+            f"[GAMES CACHE] Scheduling background refresh\n"
+            f"  League: {current_league.upper()}\n"
+            f"  Dates: {dates_to_refresh}\n"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -1084,7 +1091,8 @@ async def games(
 
     print(
         f"[GAMES TIMING] League processing:\n"
-        f"Elapsed: {time.perf_counter() - start_time:.4f}s\n"
+        f"  League: {current_league.upper()}\n"
+        f"  Elapsed: {time.perf_counter() - start_time:.4f}s\n"
         f"\n{'-' * 65}\n",
         flush=True,
     )
@@ -1136,7 +1144,7 @@ async def games(
 
     if failed_leagues:
         print(
-            f"[GAMES WARNING] Failed leagues: {', '.join(failed_leagues)}",
+            f"[GAMES WARNING] Failed leagues: {'\n  '.join(failed_leagues)}",
             flush=True,
         )
 

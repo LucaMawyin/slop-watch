@@ -369,7 +369,7 @@ def prediction_worker():
                     f"[PREDICTION QUEUE] STARTING\n"
                     f"  Priority: {priority}\n"
                     f"  Sequence: {sequence}\n"
-                    f"  League: {kwargs.get('league')}\n"
+                    f"  League: {kwargs.get('league').upper()}\n"
                     f"\n{'-' * 65}\n",
                     flush=True,
                 )
@@ -428,9 +428,9 @@ def submit_prediction(priority, **kwargs):
 async def run_prediction(priority, **kwargs):
 
     print(
-        f"[PREDICTION QUEUE] SUBMITTED\n",
-        f"  Priority{priority}\n"
-        f"  League: {kwargs.get('league')}\n"
+        f"[PREDICTION QUEUE] SUBMITTED\n"
+        f"  Priority: {priority}\n"
+        f"  League: {kwargs.get('league').upper()}\n"
         f"\n{'-' * 65}\n",
         flush=True,
     )
