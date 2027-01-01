@@ -36,7 +36,8 @@ def get_request_cache_version(request: Request):
             version = int(candidate_version)
 
             print(
-                f"[CACHE VERSION] Candidate {version}",
+                f"[CACHE VERSION] Candidate {version}\n",
+                f"\n{'-' * 65}\n",
                 flush=True,
             )
 
@@ -48,7 +49,8 @@ def get_request_cache_version(request: Request):
     version = get_data_version()
 
     print(
-        f"[CACHE VERSION] Active {version}",
+        f"[CACHE VERSION] Active {version}\n",
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 

@@ -1200,6 +1200,8 @@ def get_games(
     # SEASON STATS AS OF EACH GAME
     # ---------------------------------
 
+    completed_games = historical.iloc[0:0].copy()
+
     if not historical.empty and not fetched_games.empty:
 
         historical["date"] = pd.to_datetime(
@@ -1240,6 +1242,8 @@ def get_games(
             & historical["away_score"].notna()
             & historical["date"].notna()
         ].copy()
+
+    if not fetched_games.empty:
 
         season_records = []
 
@@ -1777,8 +1781,14 @@ async def process_league_games(
                 missing_dates,
                 refreshed_results,
             ):
-                if cached_result is not None:
+
+                # Forced refreshes must ignore existing Redis data.
+                if current_date in force_refresh_dates:
+                    still_missing.append(current_date)
+
+                elif cached_result is not None:
                     cached_by_date[current_date] = cached_result
+
                 else:
                     still_missing.append(current_date)
 

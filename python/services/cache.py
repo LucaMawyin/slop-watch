@@ -857,8 +857,9 @@ def warm_cache(version: int):
         slug = slugify(team_name)
 
         print(
-            f"[WARM REQUEST START] TEAM {league} / {team_name}"
-            f"\n\n{'-' * 65}\n",
+            f"[WARM REQUEST START]\n"
+            f"  TEAM {league} / {team_name}\n"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -887,8 +888,9 @@ def warm_cache(version: int):
         game_id, league, game_date = game_data
 
         print(
-            f"[WARM REQUEST START] GAME {league} / {game_id}"
-            f"\n\n{'-' * 65}\n",
+            f"[WARM {task_number}/{total_tasks} START]\n"
+            f"  GAME {league} / {game_id}\n"
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -915,11 +917,11 @@ def warm_cache(version: int):
     log(f"Submitting {total_tasks} detail requests to {WARM_CACHE_WORKERS} workers")
 
     print(
-        f"[WARM] Starting detail cache warming: "
-        f"{len(teams_to_warm)} teams, "
-        f"{len(games_to_warm)} games, "
-        f"{total_tasks} total requests"
-        f"\n\n{'-' * 65}\n",
+        f"[WARM] Starting detail cache warming:\n"
+        f"  {len(teams_to_warm)} teams\n"
+        f"  {len(games_to_warm)} games\n"
+        f"  {total_tasks} total requests\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -935,10 +937,10 @@ def warm_cache(version: int):
                 elapsed = time.perf_counter() - task_start
 
                 print(
-                    f"[WARM {task_number}/{total_tasks}] SUCCESS "
-                    f"{task_type}: {result} "
-                    f"(attempt {attempt}/{max_attempts}, {elapsed:.2f}s)"
-                    f"\n\n{'-' * 65}\n",
+                    f"[WARM {task_number}/{total_tasks}] SUCCESS\n"
+                    f"  {task_type}: {result}\n"
+                    f"  (attempt {attempt}/{max_attempts}, {elapsed:.2f}s)\n"
+                    f"\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -949,11 +951,11 @@ def warm_cache(version: int):
                 elapsed = time.perf_counter() - task_start
 
                 print(
-                    f"[WARM {task_number}/{total_tasks}] FAILED "
-                    f"{task_type}: {task_data} "
-                    f"(attempt {attempt}/{max_attempts}, {elapsed:.2f}s) "
-                    f"- {last_error}"
-                    f"\n\n{'-' * 65}\n",
+                    f"[WARM {task_number}/{total_tasks}] FAILED\n"
+                    f"  {task_type}: {task_data}\n"
+                    f"  (attempt {attempt}/{max_attempts}, {elapsed:.2f}s)\n"
+                    f"  - {last_error}\n"
+                    f"\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -1030,11 +1032,11 @@ def warm_cache(version: int):
                     completed_games += 1
 
                 print(
-                    f"[WARM] PROGRESS {completed}/{total_tasks} "
-                    f"| Teams: {completed_teams}/{len(teams_to_warm)} "
-                    f"| Games: {completed_games}/{len(games_to_warm)} "
-                    f"| Elapsed: {time.perf_counter() - warm_start:.1f}s"
-                    f"\n\n{'-' * 65}\n",
+                    f"[WARM] PROGRESS {completed}/{total_tasks}\n"
+                    f"  Teams: {completed_teams}/{len(teams_to_warm)}\n"
+                    f"  Games: {completed_games}/{len(games_to_warm)}\n"
+                    f"  Elapsed: {time.perf_counter() - warm_start:.1f}s\n"
+                    f"\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -1048,11 +1050,11 @@ def warm_cache(version: int):
                 )
 
     print(
-        f"[WARM] Detail cache warming finished: "
-        f"{completed_teams}/{len(teams_to_warm)} teams, "
-        f"{completed_games}/{len(games_to_warm)} games "
-        f"in {time.perf_counter() - warm_start:.2f}s"
-        f"\n\n{'-' * 65}\n",
+        f"[WARM] Detail cache warming finished:\n"
+        f"  Teams: {completed_teams}/{len(teams_to_warm)}\n"
+        f"  Games: {completed_games}/{len(games_to_warm)}\n"
+        f"  Elapsed: {time.perf_counter() - warm_start:.2f}s\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 

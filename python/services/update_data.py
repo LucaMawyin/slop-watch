@@ -796,7 +796,7 @@ def update_all_data(
 
         print(f"\n{'=' * 50}")
         print(f"Updating {league.upper()} data")
-        print(f"{'=' * 50}", flush=True)
+        print(f"{'=' * 50}\n", flush=True)
 
         try:
             changes[league] = update_data(
@@ -822,7 +822,7 @@ def update_all_models(slot="primary"):
     for league in SPORT_CONFIG:
         print(f"\n{'=' * 50}")
         print(f"Training {league.upper()} model")
-        print(f"{'=' * 50}", flush=True)
+        print(f"{'=' * 50}\n", flush=True)
 
         generation = train_model(
             league,

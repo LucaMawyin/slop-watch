@@ -252,7 +252,7 @@ def predict(
 
         print(
             f"{league.upper()} model version: {artifact['version']}\n"
-            f"\n\n{'-' * 65}\n",
+            f"\n{'-' * 65}\n",
             flush=True,
         )
 
@@ -366,11 +366,11 @@ def prediction_worker():
             if future.set_running_or_notify_cancel():
 
                 print(
-                    f"[PREDICTION QUEUE] STARTING | "
-                    f"Priority: {priority} | "
-                    f"Sequence: {sequence} | "
-                    f"League: {kwargs.get('league')}"
-                    f"\n\n{'-' * 65}\n",
+                    f"[PREDICTION QUEUE] STARTING\n"
+                    f"  Priority: {priority}\n"
+                    f"  Sequence: {sequence}\n"
+                    f"  League: {kwargs.get('league')}\n"
+                    f"\n{'-' * 65}\n",
                     flush=True,
                 )
 
@@ -383,10 +383,10 @@ def prediction_worker():
                     start_time = time.perf_counter()
 
                     print(
-                        f"[PREDICTION QUEUE] EXECUTING | "
-                        f"Priority: {priority} | "
-                        f"Sequence: {sequence}"
-                        f"\n\n{'-' * 65}\n",
+                        f"[PREDICTION QUEUE] EXECUTING\n"
+                        f"  Priority: {priority}\n"
+                        f"  Sequence: {sequence}\n"
+                        f"\n{'-' * 65}\n",
                         flush=True,
                     )
 
@@ -395,11 +395,11 @@ def prediction_worker():
                     elapsed = time.perf_counter() - start_time
 
                     print(
-                        f"[PREDICTION QUEUE] FINISHED | "
-                        f"Priority: {priority} | "
-                        f"Sequence: {sequence} | "
-                        f"Time: {elapsed:.2f}s"
-                        f"\n\n{'-' * 65}\n",
+                        f"[PREDICTION QUEUE] FINISHED\n"
+                        f"  Priority: {priority}\n"
+                        f"  Sequence: {sequence}\n"
+                        f"  Time: {elapsed:.2f}s\n"
+                        f"\n{'-' * 65}\n",
                         flush=True,
                     )
 
@@ -428,9 +428,10 @@ def submit_prediction(priority, **kwargs):
 async def run_prediction(priority, **kwargs):
 
     print(
-        f"[PREDICTION SUBMITTED] Priority: {priority} | "
-        f"League: {kwargs.get('league')}"
-        f"\n\n{'-' * 65}\n",
+        f"[PREDICTION QUEUE] SUBMITTED\n",
+        f"  Priority{priority}\n"
+        f"  League: {kwargs.get('league')}\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 

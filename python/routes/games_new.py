@@ -95,7 +95,7 @@ async def get_game_live_score(game_id, league, date):
     except Exception as exc:
         print(
             f"[GAME LIVE SCORE] Failed for "
-            f"{league} / {game_id}: {exc}",
+            f"{league} / {game_id}: {exc}\n",
             flush=True,
         )
         return {}
@@ -219,7 +219,7 @@ async def process_game(
         and not force_refresh
     ):
         print(
-            f"[GAME NEW CACHE] HIT: {league} / {game_id}",
+            f"[GAME NEW CACHE] HIT: {league} / {game_id}\n",
             flush=True,
         )
 
@@ -228,7 +228,7 @@ async def process_game(
     print(
         f"[GAME NEW CACHE] "
         f"{'REFRESH' if force_refresh else 'MISS/STALE'}: "
-        f"{league} / {game_id}",
+        f"{league} / {game_id}\n",
         flush=True,
     )
 
@@ -992,12 +992,30 @@ async def games(
 
             cached = cache_lookup[(current_league, date)]
             cached_revision = revision_lookup[(current_league, date)]
+            current_revision = current_revisions[current_league]
 
             if cached is None:
                 missing_dates[current_league].append(date)
 
-            elif cached_revision != current_revisions[current_league]:
+            elif cached_revision != current_revision:
                 stale_dates[current_league].append(date)
+
+                print(
+                    f"[GAMES CACHE STALE] {current_league.upper()}\n"
+                    f"  {date}\n"
+                    f"  Cached revision: {cached_revision}\n"
+                    f"  Current revision: {current_revision}\n",
+                    flush=True,
+                )
+
+        print(
+            f"[GAMES CACHE CHECK] {current_league.upper()}\n"
+            f"  Stale: {len(stale_dates[current_league])}\n"
+            f"  Missing: {len(missing_dates[current_league])}\n"
+            f"  Current revision: {current_revisions[current_league]}\n",
+            f"\n{'-' * 65}\n",
+            flush=True,
+        )
 
     # ---------------------------------
     # PROCESS ALL LEAGUES CONCURRENTLY
@@ -1036,9 +1054,20 @@ async def games(
         )
 
         if refresh_key in GAMES_REFRESH_TASKS:
+            print(
+                f"[GAMES CACHE] Refresh already running: "
+                f"{current_league.upper()} | {dates_to_refresh}",
+                flush=True,
+            )
             continue
 
         GAMES_REFRESH_TASKS.add(refresh_key)
+
+        print(
+            f"[GAMES CACHE] Scheduling background refresh: "
+            f"{current_league.upper()} | {dates_to_refresh}",
+            flush=True,
+        )
 
         background_tasks.add_task(
             revalidate_games_cache,
@@ -1053,9 +1082,9 @@ async def games(
         )
 
     print(
-        f"[GAMES TIMING] League processing: "
-        f"{time.perf_counter() - start_time:.4f}s"
-        f"\n\n{'-' * 65}\n",
+        f"[GAMES TIMING] League processing:\n"
+        f"Elapsed: {time.perf_counter() - start_time:.4f}s\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -1153,10 +1182,10 @@ async def games(
         result = []
 
     print(
-        f"[GAMES TIMING] Filtering and DataFrame: "
-        f"{time.perf_counter() - start_time:.4f}s | "
-        f"Games: {len(result)}"
-        f"\n\n{'-' * 65}\n",
+        f"[GAMES TIMING] Filtering and DataFrame:\n"
+        f"  Games: {len(result)}\n"
+        f"  Elapsed: {time.perf_counter() - start_time:.4f}s\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -1199,10 +1228,10 @@ async def games(
     )
 
     print(
-        f"[GAMES TIMING] Live-score lookup: "
-        f"{time.perf_counter() - start_time:.4f}s | "
-        f"Keys: {len(score_keys)}"
-        f"\n\n{'-' * 65}\n",
+        f"[GAMES TIMING] Live-score lookup:\n"
+        f"  Keys: {len(score_keys)}\n"
+        f"  Elapsed: {time.perf_counter() - start_time:.4f}s\n"
+        f"\n{'-' * 65}\n",
         flush=True,
     )
 
@@ -1315,20 +1344,20 @@ async def revalidate_game_response(
         else:
             print(
                 f"[GAME RESPONSE CACHE] Dataset changed "
-                f"during refresh: {league} / {game_id}",
+                f"during refresh: {league} / {game_id}\n",
                 flush=True,
             )
 
         print(
             f"[GAME RESPONSE CACHE] Revalidated: "
-            f"{league} / {game_id}",
+            f"{league} / {game_id}\n",
             flush=True,
         )
 
     except Exception as exc:
         print(
             f"[GAME RESPONSE CACHE] Revalidation failed "
-            f"for {league} / {game_id}: {exc}",
+            f"for {league} / {game_id}: {exc}\n",
             flush=True,
         )
 
@@ -1472,14 +1501,14 @@ async def game(
                     f"[GAME RESPONSE CACHE] "
                     f"Background refresh scheduled: "
                     f"{league} / {game_id} "
-                    f"(stale={is_stale})",
+                    f"(stale={is_stale})\n",
                     flush=True,
                 )
 
         print(
             f"[GAME RESPONSE CACHE] "
             f"{'STALE HIT' if is_stale else 'HIT'}: "
-            f"{league} / {game_id}",
+            f"{league} / {game_id}\n",
             flush=True,
         )
 
@@ -1508,7 +1537,7 @@ async def game(
 
     print(
         f"[GAME RESPONSE CACHE] MISS: "
-        f"{league} / {game_id}",
+        f"{league} / {game_id}\n",
         flush=True,
     )
 
@@ -1603,7 +1632,7 @@ async def game(
 
     print(
         f"[GAME RESPONSE CACHE] Built complete response: "
-        f"{league} / {game_id}",
+        f"{league} / {game_id}\n",
         flush=True,
     )
 

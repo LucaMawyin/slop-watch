@@ -1196,13 +1196,49 @@ def build_team_result(
     team_full_name = team_name
 
     if team_id:
+        team_id_str = str(team_id).strip()
+
+        home_id_matches = (
+            processed["home_id"].astype(str).str.strip() == team_id_str
+        )
+
+        away_id_matches = (
+            processed["away_id"].astype(str).str.strip() == team_id_str
+        )
+
+        full_name_matches = processed.loc[
+            home_id_matches & processed["home_full_name"].notna(),
+            ["date", "home_full_name"],
+        ].rename(columns={"home_full_name": "full_name"})
+
+        away_name_matches = processed.loc[
+            away_id_matches & processed["away_full_name"].notna(),
+            ["date", "away_full_name"],
+        ].rename(columns={"away_full_name": "full_name"})
+
+        name_matches = pd.concat(
+            [full_name_matches, away_name_matches],
+            ignore_index=True,
+        )
+
+        name_matches["full_name"] = (
+            name_matches["full_name"].astype(str).str.strip()
+        )
+
+        name_matches = name_matches[
+            name_matches["full_name"] != ""
+        ]
+
+        if not name_matches.empty:
+            team_full_name = (
+                name_matches.sort_values("date").iloc[-1]["full_name"]
+            )
+
         team_games = processed[
-            (processed["home_id"].astype(str) == str(team_id)) |
-            (processed["away_id"].astype(str) == str(team_id))
+            home_id_matches | away_id_matches
         ].copy()
 
     else:
-        # Match against short names and full names
         home_matches = (
             processed["home_name"].fillna("").map(slugify) == team_slug
         ) | (
@@ -1221,11 +1257,13 @@ def build_team_result(
             first_match = matches.iloc[0]
 
             if home_matches.loc[first_match.name]:
-                team_full_name = first_match["home_full_name"]
+                candidate = first_match["home_full_name"]
             else:
-                team_full_name = first_match["away_full_name"]
+                candidate = first_match["away_full_name"]
 
-        # Filter using the resolved full name
+            if pd.notna(candidate) and str(candidate).strip():
+                team_full_name = str(candidate).strip()
+
         team_games = processed[
             (processed["home_full_name"] == team_full_name) |
             (processed["away_full_name"] == team_full_name)
@@ -1320,10 +1358,13 @@ def build_team_result(
 
             if is_home:
                 team_badness = latest_game["home_badness"]
-                team_full_name = latest_game["home_full_name"]
+                candidate_full_name = latest_game["home_full_name"]
             else:
                 team_badness = latest_game["away_badness"]
-                team_full_name = latest_game["away_full_name"]
+                candidate_full_name = latest_game["away_full_name"]
+
+            if pd.notna(candidate_full_name) and str(candidate_full_name).strip():
+                team_full_name = str(candidate_full_name).strip()
 
 
     # ---------------------------------
