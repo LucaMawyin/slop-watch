@@ -1581,8 +1581,11 @@ async def flush_completed_game_batch(key, batch):
 
                     except Exception as e:
                         print(
-                            f"[BATCH TEAM CACHE ERROR] "
-                            f"{league.upper()} | {team_name}: {e}",
+                            f"[BATCH TEAM CACHE ERROR]\n"
+                            f"  {league.upper()}\n"
+                            f"  {team_name}\n"
+                            f"  {e}\n",
+                            f"\n{'-' * 65}\n",
                             flush=True,
                         )
 
