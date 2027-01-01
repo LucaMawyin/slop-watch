@@ -1004,7 +1004,8 @@ async def games(
                     f"[GAMES CACHE STALE] {current_league.upper()}\n"
                     f"  {date}\n"
                     f"  Cached revision: {cached_revision}\n"
-                    f"  Current revision: {current_revision}\n",
+                    f"  Current revision: {current_revision}\n"
+                    f"\n{'-' * 65}\n",
                     flush=True,
                 )
 
