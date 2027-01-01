@@ -1796,18 +1796,18 @@ async def process_league_games(
                 f"{current_league}: "
                 f"{len(cached_by_date)} cached dates, "
                 f"{len(still_missing)} missing dates "
-                f"(after lock check)"
-                f"\n\n{'-' * 65}\n",
+                f"(after lock check)\n"
+                f"\n{'-' * 65}\n",
                 flush=True,
             )
 
             print(
-                f"[GAMES PREDICTION CHECK] "
-                f"League: {current_league} | "
-                f"Requested dates: {len(dates)} | "
-                f"Initially missing: {len(missing_dates)} | "
-                f"Still missing: {len(still_missing)}"
-                f"\n\n{'-' * 65}\n",
+                f"[GAMES PREDICTION CHECK]\n"
+                f"  League: {current_league}\n"
+                f"  Requested dates: {len(dates)}\n"
+                f"  Initially missing: {len(missing_dates)}\n"
+                f"  Still missing: {len(still_missing)}\n"
+                f"\n{'-' * 65}\n",
                 flush=True,
             )
 

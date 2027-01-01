@@ -954,7 +954,7 @@ def warm_cache(version: int):
                     f"[WARM {task_number}/{total_tasks}] FAILED\n"
                     f"  {task_type}: {task_data}\n"
                     f"  (attempt {attempt}/{max_attempts}, {elapsed:.2f}s)\n"
-                    f"  - {last_error}\n"
+                    f"  {last_error}\n"
                     f"\n{'-' * 65}\n",
                     flush=True,
                 )
