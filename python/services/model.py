@@ -62,6 +62,8 @@ def train_model(league="nba", slot="primary"):
         Y.notna().all(axis=1)
     )
 
+    valid_dates = actual_slop.loc[valid, "date"].reset_index(drop=True)
+
     X = X[valid].reset_index(drop=True)
     Y = Y[valid].reset_index(drop=True)
 
@@ -72,66 +74,95 @@ def train_model(league="nba", slot="primary"):
         )
 
     # ---------------------------------
-    # TRAIN / TEST SPLIT
+    # TRAIN / VALIDATION SPLIT
     # ---------------------------------
 
     split_index = int(len(X) * 0.8)
 
-    if split_index == 0 or split_index >= len(X):
+    if split_index < 2 or split_index >= len(X):
         raise ValueError(
-            f"Invalid train/test split for {league.upper()}: "
+            f"Invalid train/validation split for {league.upper()}: "
             f"{len(X)} games"
         )
 
-    X_train = X.iloc[:split_index]
-    Y_train = Y.iloc[:split_index]
+    X_train = X.iloc[:split_index].copy()
+    Y_train = Y.iloc[:split_index].copy()
 
-    X_test = X.iloc[split_index:]
-    Y_test = Y.iloc[split_index:]
+    X_validation = X.iloc[split_index:].copy()
+    Y_validation = Y.iloc[split_index:].copy()
+
+    print(
+        f"[MODEL TRAINING]\n"
+        f"  Training games: {len(X_train)}\n"
+        f"  Validation games: {len(X_validation)}\n"
+        f"\n{'-' * 65}\n",
+        flush=True,
+    )
+
+    print(
+        f"[TRAINING PERIOD]\n"
+        f"  Start: {valid_dates.iloc[0]}\n"
+        f"  End: {valid_dates.iloc[split_index - 1]}\n"
+        f"\n{'-' * 65}\n",
+        flush=True
+    )
+
+    print(
+        f"[VALIDATION PERIOD]\n"
+        f"  Start: {valid_dates.iloc[split_index]}\n"
+        f"  End: {valid_dates.iloc[-1]}\n"
+        f"\n{'-' * 65}\n",
+        flush=True,
+    )
 
     # ---------------------------------
     # TRAIN MODEL
     # ---------------------------------
+
     model = RandomForestRegressor(
-        n_estimators=200, 
+        n_estimators=200,
         random_state=42,
     )
 
     model.fit(
-        X_train, 
+        X_train,
         Y_train,
     )
 
     # ---------------------------------
-    # TEST MODEL
+    # VALIDATE ON UNSEEN DATA
     # ---------------------------------
-    predictions = model.predict(X_test)
 
-    all_predictions = model.predict(X)
-
-    # Save the distribution of historical model predictions
-    prediction_distribution = {
-        "slop": all_predictions[:, 0],
-        "watchability": all_predictions[:, 1],
-    }
+    validation_predictions = model.predict(X_validation)
 
     slop_error = mean_absolute_error(
-        Y_test["actual_slop"],
-        predictions[:, 0],
+        Y_validation["actual_slop"],
+        validation_predictions[:, 0],
     )
 
     watchability_error = mean_absolute_error(
-        Y_test["actual_watchability"],
-        predictions[:, 1],
+        Y_validation["actual_watchability"],
+        validation_predictions[:, 1],
     )
 
     print(
-        f"Slop MAE: {slop_error:.4f}"
+        f"[MODEL VALIDATION]\n"
+        f"  Slop MAE: {slop_error:.4f}\n"
+        f"  Watchability MAE: {watchability_error:.4f}"
+        f"\n{'-' * 65}\n",
+        flush=True,
     )
 
-    print(
-        f"Watchability MAE: {watchability_error:.4f}"
-    )
+    # ---------------------------------
+    # HISTORICAL PREDICTION DISTRIBUTION
+    # ---------------------------------
+
+    training_predictions = model.predict(X_train)
+
+    prediction_distribution = {
+        "slop": training_predictions[:, 0],
+        "watchability": training_predictions[:, 1],
+    }
 
     # ---------------------------------
     # SAVE CANDIDATE MODEL ARTIFACT
