@@ -1061,8 +1061,10 @@ async def games(
 
         if refresh_key in GAMES_REFRESH_TASKS:
             print(
-                f"[GAMES CACHE] Refresh already running: "
-                f"{current_league.upper()} | {dates_to_refresh}",
+                f"[GAMES CACHE] Refresh already running\n"
+                f"  League: {current_league.upper()}\n"
+                f"  Dates: {dates_to_refresh}\n"
+                f"\n{'-' * 65}\n",
                 flush=True,
             )
             continue

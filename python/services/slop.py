@@ -425,6 +425,20 @@ def get_slop(league="nba", raw_path=None):
     record_config = get_record_config(league)
 
     outcomes = record_config["outcomes"]
+
+    # Ensure every league generates the complete season record schema
+    standard_outcomes = [
+        "wins",
+        "losses",
+        "ties",
+        "overtime_wins",
+        "overtime_losses",
+    ]
+
+    outcomes = list(dict.fromkeys([
+        *outcomes,
+        *standard_outcomes,
+    ]))
     point_values = record_config["points"]
 
     regular_season = games["season_type"] == 2
