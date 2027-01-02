@@ -918,9 +918,9 @@ def warm_cache(version: int):
 
     print(
         f"[WARM] Starting detail cache warming:\n"
-        f"  {len(teams_to_warm)} teams\n"
-        f"  {len(games_to_warm)} games\n"
-        f"  {total_tasks} total requests\n"
+        f"  Teams: {len(teams_to_warm)}\n"
+        f"  Games {len(games_to_warm)}\n"
+        f"  Total Requests: {total_tasks}\n"
         f"\n{'-' * 65}\n",
         flush=True,
     )
@@ -938,8 +938,9 @@ def warm_cache(version: int):
 
                 print(
                     f"[WARM {task_number}/{total_tasks}] SUCCESS\n"
-                    f"  {task_type}: {result}\n"
-                    f"  (attempt {attempt}/{max_attempts}, {elapsed:.2f}s)\n"
+                    f"  {task_type.capitalize()}: {result}\n"
+                    f"  Attempt: {attempt}/{max_attempts}\n"
+                    f"  Elapsed: {elapsed:.2f}s)\n"
                     f"\n{'-' * 65}\n",
                     flush=True,
                 )
@@ -952,9 +953,10 @@ def warm_cache(version: int):
 
                 print(
                     f"[WARM {task_number}/{total_tasks}] FAILED\n"
-                    f"  {task_type}: {task_data}\n"
-                    f"  (attempt {attempt}/{max_attempts}, {elapsed:.2f}s)\n"
-                    f"  {last_error}\n"
+                    f"  {task_type.capitalize()}: {task_data}\n"
+                    f"  Attempt: {attempt}/{max_attempts}\n"
+                    f"  Elapsed: {elapsed:.2f}s)\n"
+                    f"  Error: {last_error}\n"
                     f"\n{'-' * 65}\n",
                     flush=True,
                 )
@@ -964,8 +966,8 @@ def warm_cache(version: int):
 
                     print(
                         f"[WARM {task_number}/{total_tasks}] "
-                        f"Retrying in {delay}s..."
-                        f"\n\n{'-' * 65}\n",
+                        f"Retrying in {delay}s...\n"
+                        f"\n{'-' * 65}\n",
                         flush=True,
                     )
 

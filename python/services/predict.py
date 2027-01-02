@@ -237,6 +237,22 @@ def predict(
 
         model_features = list(model.feature_names_in_)
 
+        # Ensure all required season outcome columns exist
+        season_outcomes = [
+            "wins",
+            "losses",
+            "ties",
+            "overtime_wins",
+            "overtime_losses",
+        ]
+
+        for side in ("home", "away"):
+            for outcome in season_outcomes:
+                column = f"{side}_season_{outcome}"
+
+                if column not in games.columns:
+                    games[column] = 0
+
         # Check that all required columns exist
         missing_columns = [
             column

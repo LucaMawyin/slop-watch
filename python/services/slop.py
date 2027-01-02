@@ -41,7 +41,17 @@ def calculate_game_standings(games, league):
     config = get_record_config(league)
 
     standings_type = config["standings_type"]
-    outcomes = config["outcomes"]
+    record_outcomes = config["outcomes"]
+
+    outcomes = list(dict.fromkeys([
+        *record_outcomes,
+        "wins",
+        "losses",
+        "ties",
+        "overtime_wins",
+        "overtime_losses",
+    ]))
+
     point_values = config["points"]
 
     outcome_point_keys = {
@@ -165,7 +175,7 @@ def calculate_game_standings(games, league):
                     continue
 
                 if home_score == away_score:
-                    if "ties" not in outcomes:
+                    if "ties" not in record_outcomes:
                         continue
 
                     home_outcome = "ties"
@@ -187,12 +197,22 @@ def calculate_game_standings(games, league):
                     game_phase = game.get("game_phase")
 
                     is_overtime = (
-                        "OVERTIME" in phase_detail
-                        or "SHOOTOUT" in phase_detail
-                        or phase_detail in ("OT", "SO")
+                        any(
+                            term in phase_detail
+                            for term in (
+                                "OVERTIME",
+                                "EXTRA_TIME",
+                                "EXTRA TIME",
+                                "SHOOTOUT",
+                                "PENALTIES",
+                            )
+                        )
+                        or phase_detail in ("OT", "ET", "SO", "PK")
                         or game_phase in (
                             GAME_PHASES["OVERTIME"],
+                            GAME_PHASES["EXTRA_TIME"],
                             GAME_PHASES["SHOOTOUT"],
+                            GAME_PHASES["PENALTIES"],
                         )
                     )
 
@@ -424,21 +444,18 @@ def get_slop(league="nba", raw_path=None):
 
     record_config = get_record_config(league)
 
-    outcomes = record_config["outcomes"]
+    record_outcomes = record_config["outcomes"]
 
     # Ensure every league generates the complete season record schema
-    standard_outcomes = [
+    outcomes = list(dict.fromkeys([
+        *record_outcomes,
         "wins",
         "losses",
         "ties",
         "overtime_wins",
         "overtime_losses",
-    ]
-
-    outcomes = list(dict.fromkeys([
-        *outcomes,
-        *standard_outcomes,
     ]))
+
     point_values = record_config["points"]
 
     regular_season = games["season_type"] == 2
@@ -476,7 +493,7 @@ def get_slop(league="nba", raw_path=None):
 
     def get_game_outcomes(home_score, away_score, game):
         if home_score == away_score:
-            if "ties" in outcomes:
+            if "ties" in record_outcomes:
                 return "ties", "ties"
 
             return None, None

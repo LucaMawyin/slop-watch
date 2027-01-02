@@ -578,32 +578,37 @@ def get_game_phase(row, league):
 
             if period is not None and period > 0:
 
-                phase = "REGULATION"
+                regulation_periods = phase_config.get(
+                    "regulation_periods",
+                    9,
+                )
 
-                half = " ".join(
-                    str(row.get(field))
-                    for field in phase_config.get("half_fields", [])
-                    if pd.notna(row.get(field))
-                ).upper()
+                if period > regulation_periods:
 
-                if "BOTTOM" in details or "BOTTOM" in half:
-
-                    phase_detail = (
-                        f"BOTTOM {period}{_ordinal(period)}"
-                    )
-
-                elif "TOP" in details or "TOP" in half:
-
-                    phase_detail = (
-                        f"TOP {period}{_ordinal(period)}"
-                    )
+                    phase = "OVERTIME"
+                    phase_detail = "EXTRA INNINGS"
 
                 else:
 
-                    phase_detail = (
-                        f"{period}{_ordinal(period)} "
-                        f"{phase_config.get('period_name', 'INNING')}"
-                    )
+                    phase = "REGULATION"
+
+                    half = " ".join(
+                        str(row.get(field))
+                        for field in phase_config.get("half_fields", [])
+                        if pd.notna(row.get(field))
+                    ).upper()
+
+                    if "BOTTOM" in details or "BOTTOM" in half:
+                        phase_detail = f"BOTTOM {period}{_ordinal(period)}"
+
+                    elif "TOP" in details or "TOP" in half:
+                        phase_detail = f"TOP {period}{_ordinal(period)}"
+
+                    else:
+                        phase_detail = (
+                            f"{period}{_ordinal(period)} "
+                            f"{phase_config.get('period_name', 'INNING')}"
+                        )
 
         # ---------------------------------
         # SOCCER
@@ -1100,7 +1105,19 @@ def get_games(
     # ---------------------------------
 
     record_config = get_record_config(league)
-    outcomes = record_config["outcomes"]
+
+    record_outcomes = record_config["outcomes"]
+
+    # Generate a consistent feature schema for every league
+    outcomes = list(dict.fromkeys([
+        *record_outcomes,
+        "wins",
+        "losses",
+        "ties",
+        "overtime_wins",
+        "overtime_losses",
+    ]))
+
     point_values = record_config["points"]
 
     season_stats = {}
@@ -1141,13 +1158,13 @@ def get_games(
 
             home_outcome = (
                 "overtime_wins"
-                if is_overtime and "overtime_wins" in outcomes
+                if is_overtime and "overtime_wins" in record_outcomes
                 else "wins"
             )
 
             away_outcome = (
                 "overtime_losses"
-                if is_overtime and "overtime_losses" in outcomes
+                if is_overtime and "overtime_losses" in record_outcomes
                 else "losses"
             )
 
@@ -1155,17 +1172,17 @@ def get_games(
 
             away_outcome = (
                 "overtime_wins"
-                if is_overtime and "overtime_wins" in outcomes
+                if is_overtime and "overtime_wins" in record_outcomes
                 else "wins"
             )
 
             home_outcome = (
                 "overtime_losses"
-                if is_overtime and "overtime_losses" in outcomes
+                if is_overtime and "overtime_losses" in record_outcomes
                 else "losses"
             )
 
-        elif "ties" in outcomes:
+        elif "ties" in record_outcomes:
 
             home_outcome = "ties"
             away_outcome = "ties"
@@ -1493,6 +1510,26 @@ def get_games(
     else:
 
         result = pd.DataFrame()
+
+    # ---------------------------------
+    # ENSURE MODEL SEASON FEATURE SCHEMA
+    # ---------------------------------
+
+    standard_outcomes = [
+        "wins",
+        "losses",
+        "ties",
+        "overtime_wins",
+        "overtime_losses",
+    ]
+
+    for side in ("home", "away"):
+        for outcome in standard_outcomes:
+
+            column = f"{side}_season_{outcome}"
+
+            if column not in result.columns:
+                result[column] = 0
 
     return result
 
