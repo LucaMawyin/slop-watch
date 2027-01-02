@@ -148,7 +148,7 @@ def train_model(league="nba", slot="primary"):
     print(
         f"[MODEL VALIDATION]\n"
         f"  Slop MAE: {slop_error:.4f}\n"
-        f"  Watchability MAE: {watchability_error:.4f}"
+        f"  Watchability MAE: {watchability_error:.4f}\n"
         f"\n{'-' * 65}\n",
         flush=True,
     )
